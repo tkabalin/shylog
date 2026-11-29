@@ -5,6 +5,7 @@ import {
   IconFilePlus,
   IconMapPin,
   IconPlayerSkipForward,
+  IconUnlink,
 } from "@tabler/icons-react"
 import { createFileRoute } from "@tanstack/react-router"
 
@@ -36,6 +37,7 @@ import {
   entries,
   gapText,
   handDays,
+  joinable,
   joinedEntry,
   partsOf,
   type Choice,
@@ -109,25 +111,55 @@ function ComputerPairing() {
       .map((gap) => gapText(gap))
       .join(" and ")} at the surface between`
   }
-  const option = (hand: Dive, withDay: boolean): PairOption => {
+  const dives = (found: ComputerDive[]) =>
+    `${found.map((other) => clockTime(other.startTime)).join(" and ")} ${name} ${found.length === 1 ? "dive" : "dives"}`
+  // A hand dive whose computer dives as the screen opened could be this
+  // one's other parts offers both: joined (its own row) or this part alone.
+  const options = (hand: Dive, withDay: boolean): PairOption[] => {
     const other = takenFrom(hand.id)
-    const on = choice.kind === "pair" && choice.diveId === hand.id
-    const joined = on ? joinedTo(hand.id) : []
-    return {
+    const diveId = hand.id as DiveId
+    const paired = choice.kind === "pair" && choice.diveId === hand.id
+    const joined = paired ? joinedTo(hand.id) : []
+    const joins = other.length > 0 && joinable([...other, dive])
+    const row: PairOption = {
       key: hand.id,
       icon: IconMapPin,
       label: siteOf(hand),
       meta: `${withDay ? `${shortDay(hand.startTime)} · ` : ""}${clockTime(hand.startTime)} · ${depth(hand.maxDepth)} m · ${minutes(hand.duration)} min`,
       info: joined.length ? joinNote(joined) : null,
-      note: joined.length
-        ? null
-        : other.length
-          ? `Now paired with this dive, so the ${other.map((found) => clockTime(found.startTime)).join(" and ")} ${name} ${other.length === 1 ? "dive" : "dives"} will be left unpaired`
-          : null,
+      note:
+        joined.length || joins || !other.length
+          ? null
+          : `Now paired with this dive, so the ${dives(other)} will be left unpaired`,
       current: was?.kind === "pair" && was.diveId === hand.id,
-      on,
-      onPick: () => pick({ kind: "pair", diveId: hand.id as DiveId }),
+      on: joins ? paired && joined.length > 0 : paired,
+      // Joining again brings back the parts it had, which alone unpaired.
+      onPick: () =>
+        joins
+          ? setOverrides({
+              ...choose(preview, overrides, ref, { kind: "pair", diveId }),
+              ...Object.fromEntries(
+                other.map((part) => [part.ref, { kind: "pair", diveId }])
+              ),
+            })
+          : pick({ kind: "pair", diveId }),
     }
+    if (!joins) return [row]
+    const left = other.some((part) => entries(preview).get(part.ref)!.reason)
+    return [
+      row,
+      {
+        key: `${hand.id}-alone`,
+        icon: IconUnlink,
+        label: "Pair this part alone",
+        meta: `The ${dives(other)} ${left ? "won’t be paired" : `${other.length === 1 ? "is" : "are"} added as new`}`,
+        on: paired && !joined.length,
+        onPick: () =>
+          setOverrides(
+            choose(preview, overrides, ref, { kind: "pair", diveId }, false)
+          ),
+      },
+    ]
   }
   const sameDay: Dive[] = []
   const otherDays: Dive[] = []
@@ -205,7 +237,7 @@ function ComputerPairing() {
           {sameDay.length > 0 && (
             <OptionCard
               heading={`Your dives on ${shortDay(dive.startTime)}`}
-              options={sameDay.map((hand) => option(hand, false))}
+              options={sameDay.flatMap((hand) => options(hand, false))}
             />
           )}
           <OptionCard
@@ -236,7 +268,9 @@ function ComputerPairing() {
               },
             ]}
           />
-          <OtherDays options={otherDays.map((hand) => option(hand, true))} />
+          <OtherDays
+            options={otherDays.flatMap((hand) => options(hand, true))}
+          />
         </div>
       </ImportSection>
 
