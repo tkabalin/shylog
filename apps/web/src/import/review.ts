@@ -1,4 +1,6 @@
 import {
+  canJoin,
+  joinDives,
   likelySame,
   unpairedReason,
   type ComputerDive,
@@ -70,25 +72,57 @@ function proposed(preview: ImportPreview) {
   return choices
 }
 
+// Whether computer dives can be the parts of one dive the watch split
+// (see Dives the computer split in the spec): each starting within 30
+// minutes of the one before it ending, on the same computer.
+export function joinable(dives: readonly ComputerDive[]) {
+  const sorted = [...dives].sort((a, b) =>
+    a.startTime.localeCompare(b.startTime)
+  )
+  return sorted.every((dive, i) => i === 0 || canJoin(sorted[i - 1], dive))
+}
+
+// A split dive's parts as the one computer dive the server joins them into,
+// for comparing with the hand dive. Its profile runs the parts' sparklines
+// together, back at the surface between them.
+export function joinedEntry(parts: readonly Entry[]): Entry {
+  if (parts.length === 1) return parts[0]
+  const sorted = [...parts].sort((a, b) =>
+    a.dive.startTime.localeCompare(b.dive.startTime)
+  )
+  const profiles = sorted.map((part) => part.dive.profile)
+  return {
+    dive: {
+      ...sorted[0].dive,
+      ...joinDives(sorted.map((part) => part.dive)),
+      profile: profiles.every(Boolean)
+        ? profiles.flatMap((profile, i) => (i ? [0, ...profile!] : profile!))
+        : null,
+    },
+    reason: null,
+  }
+}
+
 // The proposal with the diver's changes over it. A hand dive the diver
 // paired wins over a proposed pair with it, whichever way the proposal
-// changed since, so no dive is ever paired twice.
+// changed since, so no dive is ever paired twice, unless the proposed one
+// joins the picked ones as the parts of a split dive.
 export function choicesOf(preview: ImportPreview, overrides: Overrides) {
   const choices = proposed(preview)
-  const picked = new Set<string>()
+  const picked = new Map<string, string[]>()
   for (const [ref, choice] of Object.entries(overrides))
     if (choices.has(ref)) {
       choices.set(ref, choice)
-      if (choice.kind === "pair") picked.add(choice.diveId)
+      if (choice.kind === "pair")
+        picked.set(choice.diveId, [...(picked.get(choice.diveId) ?? []), ref])
     }
   const all = entries(preview)
-  for (const [ref, choice] of choices)
-    if (
-      choice.kind === "pair" &&
-      !(ref in overrides) &&
-      picked.has(choice.diveId)
-    )
+  for (const [ref, choice] of choices) {
+    if (choice.kind !== "pair" || ref in overrides) continue
+    const refs = picked.get(choice.diveId)
+    if (refs && !joinable([...refs, ref].map((other) => all.get(other)!.dive)))
       choices.set(ref, unpairedChoice(all.get(ref)!))
+  }
   return choices
 }
 
@@ -99,24 +133,26 @@ function unpairedChoice(entry: Entry): Choice {
 }
 
 // Sets one computer dive's choice. Pairing it with a dive another computer
-// dive had takes that dive from it, as Change pairing warns.
+// dive had joins the two when they can be the halves of a split dive, and
+// otherwise takes the dive from it, as Change pairing warns. `join` false
+// always takes it, as picking from the hand dive's own screen does.
 export function choose(
   preview: ImportPreview,
   overrides: Overrides,
   ref: string,
-  choice: Choice
+  choice: Choice,
+  join = true
 ): Overrides {
   const all = entries(preview)
   const next = { ...overrides, [ref]: choice }
   if (choice.kind === "pair") {
-    for (const [other, current] of choicesOf(preview, overrides)) {
-      if (
-        other !== ref &&
-        current.kind === "pair" &&
-        current.diveId === choice.diveId
-      )
-        next[other] = unpairedChoice(all.get(other)!)
-    }
+    const others = partsOf(preview, overrides, choice.diveId).filter(
+      (other) => other !== ref
+    )
+    const joins =
+      join && joinable([...others, ref].map((other) => all.get(other)!.dive))
+    if (!joins)
+      for (const other of others) next[other] = unpairedChoice(all.get(other)!)
   }
   return next
 }
@@ -129,24 +165,34 @@ export function chooseFor(
   diveId: DiveId,
   ref: string | null
 ): Overrides {
-  if (ref) return choose(preview, overrides, ref, { kind: "pair", diveId })
-  const current = pairedWith(preview, overrides, diveId)
-  if (!current) return overrides
+  if (ref)
+    return choose(preview, overrides, ref, { kind: "pair", diveId }, false)
+  const all = entries(preview)
   return {
     ...overrides,
-    [current]: unpairedChoice(entries(preview).get(current)!),
+    ...Object.fromEntries(
+      partsOf(preview, overrides, diveId).map((part) => [
+        part,
+        unpairedChoice(all.get(part)!),
+      ])
+    ),
   }
 }
 
-// The computer dive a hand-logged dive is paired with now, if any.
-export function pairedWith(
+// The computer dives a hand-logged dive is paired with now, more than one
+// for a dive the watch split, earliest first.
+export function partsOf(
   preview: ImportPreview,
   overrides: Overrides,
   diveId: string
 ) {
-  for (const [ref, choice] of choicesOf(preview, overrides))
-    if (choice.kind === "pair" && choice.diveId === diveId) return ref
-  return null
+  const all = entries(preview)
+  return [...choicesOf(preview, overrides)]
+    .filter(([, choice]) => choice.kind === "pair" && choice.diveId === diveId)
+    .map(([ref]) => ref)
+    .sort((a, b) =>
+      all.get(a)!.dive.startTime.localeCompare(all.get(b)!.dive.startTime)
+    )
 }
 
 // The hand-logged dives the preview read on the export's days (paired or
@@ -174,7 +220,8 @@ export interface Review {
   // nearest computer dive starts from each.
   notPaired: { diveId: DiveId; day: string; gap: number | null }[]
   newDives: { entry: Entry; added: boolean }[]
-  paired: { entry: Entry; diveId: DiveId }[]
+  // One per hand dive: its computer dive, or its parts joined.
+  paired: { entry: Entry; parts: Entry[]; diveId: DiveId }[]
   leftOut: { entry: Entry; included: boolean }[]
   counts: {
     paired: number
@@ -200,13 +247,17 @@ export function review(
     leftOut: [],
     counts: { paired: 0, added: 0, included: 0, skipped: 0, total: 0 },
   }
-  const taken = new Set<string>()
+  const taken = new Map<string, Entry[]>()
   for (const [ref, entry] of all) {
     const choice = choices.get(ref)!
     if (choice.kind === "pair") {
-      result.paired.push({ entry, diveId: choice.diveId })
-      taken.add(choice.diveId)
-      result.counts.paired++
+      const parts = taken.get(choice.diveId)
+      if (parts) parts.unshift(entry)
+      else {
+        const first = [entry]
+        taken.set(choice.diveId, first)
+        result.paired.push({ entry, parts: first, diveId: choice.diveId })
+      }
     } else if (entry.reason) {
       const included = choice.kind === "add"
       result.leftOut.push({ entry, included })
@@ -218,7 +269,9 @@ export function review(
       else result.counts.skipped++
     }
   }
+  for (const pair of result.paired) pair.entry = joinedEntry(pair.parts)
   const counts = result.counts
+  counts.paired = result.paired.length
   counts.total = counts.paired + counts.added + counts.included
 
   for (const [diveId, day] of handDays(preview)) {

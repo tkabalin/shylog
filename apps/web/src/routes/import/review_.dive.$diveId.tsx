@@ -29,7 +29,8 @@ import {
   handDays,
   leftOutLabels,
   capital,
-  pairedWith,
+  joinedEntry,
+  partsOf,
   type Entry,
 } from "@/import/review"
 
@@ -63,12 +64,14 @@ function HandPairing() {
   if (!preview || !log || !hand || !known) return null
   const name = computerName(preview.computerModel)
   const day = handDays(preview).get(diveId)!
-  const current = pairedWith(preview, overrides, diveId)
-  const was =
-    initial &&
-    [...initial].find(
-      ([, found]) => found.kind === "pair" && found.diveId === diveId
-    )?.[0]
+  // A dive the watch split has its parts on at once; picking one of them,
+  // or another, leaves it the only one.
+  const current = partsOf(preview, overrides, diveId)
+  const was = new Set(
+    [...(initial ?? [])]
+      .filter(([, found]) => found.kind === "pair" && found.diveId === diveId)
+      .map(([ref]) => ref)
+  )
   const site = (id: string) => {
     const other = log.dive.get(id)
     return (other && log.sites.get(other.siteId)?.name) ?? "Unknown site"
@@ -83,12 +86,12 @@ function HandPairing() {
       key: dive.ref,
       icon: IconDeviceWatch,
       label: `${withDay ? `${shortDay(dive.startTime)} · ` : ""}${clockTime(dive.startTime)}`,
-      meta: `${depth(dive.maxDepth)} m · ${minutes(dive.duration)} min${reason ? ` · ${leftOutLabels[reason]}` : ""}`,
+      meta: `${depth(dive.maxDepth)} m · ${minutes(dive.duration)} min${reason ? ` · ${leftOutLabels[reason]}` : ""}${current.length > 1 && current.includes(dive.ref) ? ` · Part ${current.indexOf(dive.ref) + 1} of ${current.length}` : ""}`,
       note:
         takenFrom &&
         `Now paired with this dive, so ${site(takenFrom)} will be left unpaired`,
-      current: was === dive.ref,
-      on: current === dive.ref,
+      current: was.has(dive.ref),
+      on: current.includes(dive.ref),
       onPick: () =>
         setOverrides(chooseFor(preview, overrides, diveId, dive.ref)),
     }
@@ -96,7 +99,9 @@ function HandPairing() {
   const all = [...entries(preview).values()]
   const sameDay = all.filter((entry) => entry.dive.day === day)
   const otherDays = all.filter((entry) => entry.dive.day !== day)
-  const chosen = current ? entries(preview).get(current) : undefined
+  const chosen = current.length
+    ? joinedEntry(current.map((ref) => entries(preview).get(ref)!))
+    : undefined
 
   return (
     <PairingFrame>
@@ -135,8 +140,8 @@ function HandPairing() {
                 icon: IconPlayerSkipForward,
                 label: "Leave unpaired",
                 meta: "Your dive stays as it is",
-                current: was == null,
-                on: current == null,
+                current: !was.size,
+                on: !current.length,
                 onPick: () =>
                   setOverrides(chooseFor(preview, overrides, diveId, null)),
               },

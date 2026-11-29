@@ -10,7 +10,10 @@ import {
   entries,
   firstDayToCheck,
   gapText,
+  joinable,
+  joinedEntry,
   offsetText,
+  partsOf,
   pairWarning,
   review,
   stepOffset,
@@ -338,5 +341,89 @@ describe("a pairing made by hand", () => {
     expect(gapText(600)).toBe("10 min")
     expect(gapText(3 * 3600)).toBe("3 h")
     expect(gapText(3 * 3600 + 24 * 60)).toBe("3 h 24 min")
+  })
+})
+
+describe("a dive the watch split", () => {
+  // c1 ends at 09:59 and c5 starts 6 minutes later: the halves of a dive.
+  const split: ImportPreview = {
+    ...preview,
+    newDives: [...preview.newDives, computer("c5", "2026-07-25T10:05:00")],
+  }
+
+  it("joins a computer dive paired with a hand dive another one has", () => {
+    const overrides = choose(split, {}, "c5", {
+      kind: "pair",
+      diveId: "dive-1",
+    })
+    const current = review(split, overrides, hands)
+    const pair = current.paired.find((found) => found.diveId === "dive-1")!
+    expect(pair.parts.map((part) => part.dive.ref)).toEqual(["c1", "c5"])
+    expect(pair.entry.dive).toMatchObject({
+      ref: "c1",
+      startTime: "2026-07-25T09:14:00",
+      duration: 5400,
+      maxDepth: 18,
+    })
+    expect(current.counts.paired).toBe(2)
+    expect(partsOf(split, overrides, "dive-1")).toEqual(["c1", "c5"])
+    expect(applyRequest(split, overrides).pairs).toEqual([
+      { computerDive: "c1", diveId: "dive-1" },
+      { computerDive: "c2", diveId: "dive-2" },
+      { computerDive: "c5", diveId: "dive-1" },
+    ])
+  })
+
+  it("takes the dive over from its own screen, and unpairs every part", () => {
+    const joined = choose(split, {}, "c5", { kind: "pair", diveId: "dive-1" })
+    const replaced = chooseFor(split, joined, "dive-1", "c5")
+    expect(partsOf(split, replaced, "dive-1")).toEqual(["c5"])
+    expect(applyRequest(split, replaced).add).toContain("c1")
+    const unpaired = chooseFor(split, joined, "dive-1", null)
+    expect(partsOf(split, unpaired, "dive-1")).toEqual([])
+    expect(applyRequest(split, unpaired).add).toEqual(
+      expect.arrayContaining(["c1", "c5"])
+    )
+  })
+
+  it("only joins dives within 30 minutes on one computer", () => {
+    expect(
+      joinable([
+        computer("a", "2026-07-25T09:14:00"),
+        computer("b", "2026-07-25T10:29:00"),
+      ])
+    ).toBe(true)
+    expect(
+      joinable([
+        computer("a", "2026-07-25T09:14:00"),
+        computer("b", "2026-07-25T10:30:00"),
+      ])
+    ).toBe(false)
+    expect(
+      joinable([
+        computer("a", "2026-07-25T09:14:00", { computerModel: "Suunto D4i" }),
+        computer("b", "2026-07-25T10:05:00", { computerModel: null }),
+      ])
+    ).toBe(false)
+  })
+
+  it("runs the parts' profiles together, back at the surface between", () => {
+    const parts = [
+      {
+        dive: computer("c5", "2026-07-25T10:05:00", { profile: [3, 4] }),
+        reason: null,
+      },
+      {
+        dive: computer("c1", "2026-07-25T09:14:00", { profile: [1, 2] }),
+        reason: null,
+      },
+    ]
+    expect(joinedEntry(parts).dive.profile).toEqual([1, 2, 0, 3, 4])
+    expect(
+      joinedEntry([
+        parts[0],
+        { ...parts[1], dive: { ...parts[1].dive, profile: null } },
+      ]).dive.profile
+    ).toBeNull()
   })
 })

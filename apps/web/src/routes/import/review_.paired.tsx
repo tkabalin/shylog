@@ -96,6 +96,7 @@ function PairedPage() {
 
 interface Pair {
   entry: Entry
+  parts: Entry[]
   diveId: DiveId
   rows: CompareRow[]
 }
@@ -135,7 +136,7 @@ const PairDays = memo(function PairDays({
         }
       >
         <ListCard>
-          {pairs.map(({ entry, diveId, rows: compared }) => {
+          {pairs.map(({ entry, parts, diveId, rows: compared }) => {
             const hand = log.dive.get(diveId)
             const rows = withAdopted(compared, adopt)
             const start = rows.find((row) => row.key === "start")!
@@ -146,6 +147,7 @@ const PairDays = memo(function PairDays({
               <PairRow
                 key={entry.dive.ref}
                 diveRef={entry.dive.ref}
+                parts={parts.length}
                 site={
                   (hand && log.sites.get(hand.siteId)?.name) ?? "Unknown site"
                 }
@@ -167,6 +169,7 @@ const PairDays = memo(function PairDays({
 // Memoised on its text, so a switch re-renders only the rows it changes.
 const PairRow = memo(function PairRow({
   diveRef,
+  parts,
   site,
   startMine,
   startTheirs,
@@ -176,6 +179,8 @@ const PairRow = memo(function PairRow({
   name,
 }: {
   diveRef: string
+  // More than one for a dive the watch split, joined back into one.
+  parts: number
   site: string
   startMine: string
   startTheirs: string
@@ -193,8 +198,14 @@ const PairRow = memo(function PairRow({
       className={cn(listRow, pressable, "py-3")}
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-base font-medium tracking-[-0.015em]">
-          {site}
+        {/* The site gives way to a long name, never the joined note. */}
+        <span className="flex min-w-0 items-baseline gap-1 text-base font-medium tracking-[-0.015em]">
+          <span className="truncate">{site}</span>
+          {parts > 1 && (
+            <span className="shrink-0 font-normal whitespace-nowrap text-muted-foreground">
+              · {parts} {name} dives joined
+            </span>
+          )}
         </span>
         {/* One grid for both lines, so the computer's values
               start in one column, just after the widest of yours. */}
