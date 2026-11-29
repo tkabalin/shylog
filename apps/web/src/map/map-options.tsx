@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { IconChevronRight, IconStack2 } from "@tabler/icons-react"
 import { cn } from "cn"
 
+import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Segmented } from "@/dive/form/rows"
 import { months } from "@/format/dates"
 import { localValue } from "@/lib/local-value"
 
@@ -129,6 +131,37 @@ function Looks({ satellite, desk }: { satellite: Satellite; desk: boolean }) {
   )
 }
 
+// The public site has no You tab, so its theme choice lives here, as You's
+// Appearance does in the app: on this browser alone, applied at once.
+function Appearance({ desk, row }: { desk: boolean; row: string }) {
+  const { theme, setTheme } = useTheme()
+  const label = useId()
+  return (
+    <div
+      role="group"
+      aria-labelledby={label}
+      className={cn(
+        row,
+        "flex-col items-stretch",
+        desk ? "gap-2 py-2.5" : "gap-2.5 py-3"
+      )}
+    >
+      <span id={label}>Appearance</span>
+      <Segmented
+        labelledBy={label}
+        value={theme}
+        onChange={(next) => next && setTheme(next)}
+        small={desk}
+        options={[
+          { value: "system", label: "System" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+      />
+    </div>
+  )
+}
+
 // The MPA zones switch, the way to the rules, and where the map's data comes
 // from, each as "Label: text".
 function Body({
@@ -190,6 +223,7 @@ function Body({
           Zone rules
           <IconChevronRight className="size-4.5 text-muted-foreground" />
         </button>
+        {publicSite && <Appearance desk={desk} row={row} />}
       </div>
       <div className={desk ? "pt-3" : "pt-4 pb-4"}>
         <h3
