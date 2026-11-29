@@ -122,8 +122,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The JSON report names each test that passed only on a retry, for
+      # the flakes job on main. Each shard's has its own name.
       - id: e2e
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/3
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/3 --reporter=github,html,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: e2e-results/shard-${{ matrix.shard }}.json
       - if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -133,6 +137,41 @@ jobs:
             test-results/
             apps/web/e2e/__screenshots__/
           retention-days: 14
+      - if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles('e2e-results/*.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: e2e-results/
+          retention-days: 14
+
+  # On main a test that passed only on a retry doesn't fail the run, as the
+  # change has merged already; it gets an issue, or a comment on its issue,
+  # the same one the nightly soak files, so the flake is still fixed.
+  flakes:
+    needs: e2e-shard
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-results-*
+          path: results
+          merge-multiple: true
+      - run: |
+          shopt -s nullglob
+          node .github/scripts/soak-report.mjs --flaky "$RUN" results/*.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   # The browser spec files a pull request adds or changes, for e2e-repeat.
   # A job of its own, so a PR that changes none skips the repeat outright.

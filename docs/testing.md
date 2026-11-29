@@ -91,7 +91,7 @@ A test that sometimes fails teaches everyone to ignore red, so flakiness is trea
 | CSV round trip          | 500                      |
 | UDDF round trip         | 60                       |
 
-**Browser tests can't hide a flake.** In CI Playwright retries a failed test up to twice, but only to tell a flake from a real break: `failOnFlakyTests` fails the run when a test passes only on a retry, so it can't merge unseen. Each pull request repeats the spec files it changes five more times, and the whole suite is soaked five times over each night, with an issue opened for each test that fails (see [ci-cd.md](ci-cd.md)).
+**Browser tests can't hide a flake.** In CI Playwright retries a failed test up to twice, but only to tell a flake from a real break: `failOnFlakyTests` fails a pull request when a test passes only on a retry, so it can't merge unseen. On `main` such a test passes, as the change has merged already, and gets an issue instead. Each pull request repeats the spec files it changes five more times, and the whole suite is soaked five times over each night, with an issue opened for each test that fails (see [ci-cd.md](ci-cd.md)).
 
 ## Coverage
 
