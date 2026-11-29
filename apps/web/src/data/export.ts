@@ -74,11 +74,12 @@ export async function download(kind: keyof typeof downloads, desk: boolean) {
 // Through the share sheet on a phone, whose Save to Files lets the diver
 // choose the folder (the owner picked it over a plain download, which goes
 // straight to Downloads). A desktop, or a browser that can't share the
-// file, downloads it instead.
-export async function saveFile(file: File, desk: boolean) {
-  if (!desk && navigator.canShare?.({ files: [file] })) {
+// files, downloads them instead.
+export async function saveFile(file: File | File[], desk: boolean) {
+  const files = [file].flat()
+  if (!desk && navigator.canShare?.({ files })) {
     try {
-      await navigator.share({ files: [file] })
+      await navigator.share({ files })
       return
     } catch (error) {
       // Closing the sheet without saving is a choice, not a failure.
@@ -88,15 +89,17 @@ export async function saveFile(file: File, desk: boolean) {
       if ((error as Error).name !== "NotAllowedError") throw error
     }
   }
-  const url = URL.createObjectURL(file)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = file.name
-  document.body.append(link)
-  link.click()
-  link.remove()
-  // Long enough for the browser to start reading it.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  for (const each of files) {
+    const url = URL.createObjectURL(each)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = each.name
+    document.body.append(link)
+    link.click()
+    link.remove()
+    // Long enough for the browser to start reading it.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
 }
 
 // Export now, after a failed night: the server rewrites its export files

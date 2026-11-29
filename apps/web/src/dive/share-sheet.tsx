@@ -26,8 +26,8 @@ export interface ShareOptions {
 
 interface Shot {
   key: string
-  file: File
-  url: string
+  files: File[]
+  urls: string[]
 }
 
 // Share dive: the page drawn again off screen as the switches leave it, and
@@ -67,14 +67,18 @@ export function ShareSheet({
       try {
         await drawn(copy, !share.profile && !!dive.sparkline)
         if (stale) return
-        const file = await capture(
+        const files = await capture(
           copy,
           `dive-${dive.startTime.slice(0, 10)}.png`
         )
         if (stale) return
         setShot((old) => {
-          if (old) URL.revokeObjectURL(old.url)
-          return { key, file, url: URL.createObjectURL(file) }
+          old?.urls.forEach((url) => URL.revokeObjectURL(url))
+          return {
+            key,
+            files,
+            urls: files.map((file) => URL.createObjectURL(file)),
+          }
         })
       } catch {
         if (!stale) setFailure(key)
@@ -94,7 +98,7 @@ export function ShareSheet({
   async function send() {
     if (!shot) return
     try {
-      await saveFile(shot.file, desk)
+      await saveFile(shot.files, desk)
       change(false)
     } catch {
       setFailure(key)
@@ -113,15 +117,27 @@ export function ShareSheet({
           desk ? "h-80" : "h-[40vh]"
         )}
       >
+        {/* Each image the dive is cut into, with a line between. */}
         {shot && (
-          <img
-            src={shot.url}
-            alt="The dive as it will be shared"
+          <div
             className={cn(
-              "w-full transition-opacity duration-150",
+              "flex flex-col divide-y transition-opacity duration-150",
               building && "opacity-50"
             )}
-          />
+          >
+            {shot.urls.map((url, i) => (
+              <img
+                key={url}
+                src={url}
+                alt={
+                  shot.urls.length > 1
+                    ? `The dive as it will be shared, image ${i + 1} of ${shot.urls.length}`
+                    : "The dive as it will be shared"
+                }
+                className="w-full"
+              />
+            ))}
+          </div>
         )}
         {building && (
           <div className="absolute inset-0 grid place-items-center">
@@ -175,7 +191,7 @@ export function ShareSheet({
                 Cancel
               </Button>
               <Button disabled={!ready} onClick={send}>
-                Save image
+                {shot && shot.files.length > 1 ? "Save images" : "Save image"}
               </Button>
             </DrawerFooter>
           ) : (
