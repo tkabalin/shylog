@@ -6,6 +6,8 @@ import type { Log } from "../src/api/client"
 // Fixture dives by Subsurface's divenumber, as start times (see Conventions
 // in docs/planning/PLAN.md); Shylog numbers them differently.
 export const fixtureStart = {
+  // Dive 2 starts 11 minutes after it ends, so it offers Merge with next dive.
+  1: "2019-02-10T11:01:29",
   // Read 20 °C on the way down, in 17 °C water.
   36: "2025-12-30T11:43:25",
   54: "2026-07-18T08:39:26",

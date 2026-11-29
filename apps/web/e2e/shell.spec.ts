@@ -463,6 +463,19 @@ test.describe("at desktop width", () => {
     await expect(current).toHaveAttribute("aria-current", "page")
   })
 
+  test("asks to merge a dive with the next in a dialog", async ({ page }) => {
+    // Fixture dive 2 starts 11 minutes after dive 1 ends, on the same D4i.
+    await page.goto(`/dive/${await diveId(page.request, 1)}`)
+    await page.getByRole("button", { name: "Merge with next dive" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog).toContainText(/, at 11:46, becomes the rest/)
+    await expect(
+      dialog.locator("[data-slot=drawer-footer]").getByRole("button")
+    ).toHaveText(["Cancel", "Merge dives"])
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test("runs the map from the sidebar to the window's edges", async ({
     page,
   }) => {
