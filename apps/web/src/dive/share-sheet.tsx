@@ -101,8 +101,9 @@ export function ShareSheet({
     }
   }
 
-  // As wide as the page's column, so the image wraps as the page does.
-  const width = Math.min(document.documentElement.clientWidth, 768)
+  // A phone's width on every device, so a dive shared from a desktop looks
+  // the same as one from a phone and stays tall, as chats and stories want.
+  const width = 390
 
   const body = (
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pt-2">
