@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   deleteDive,
+  mergeWithNext,
   Refused,
   restoreDive,
   saveEdit,
@@ -96,5 +97,26 @@ describe("deleteDive and restoreDive", () => {
     const error = await deleteDive("dive-a", fetch).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(Refused)
     expect((error as Refused).details.conflict).toEqual({ id: "site-b" })
+  })
+})
+
+describe("mergeWithNext", () => {
+  it("sends the next dive to join, then syncs", async () => {
+    const sent: unknown[] = []
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent.push([
+          init?.method,
+          new URL(String(input)).pathname,
+          JSON.parse(String(init?.body)),
+        ])
+        return Response.json({ version: "v2" })
+      }
+    )
+    await mergeWithNext("dive-a", "dive-b", fetch)
+    expect(sent).toEqual([
+      ["POST", "/api/dives/dive-a/merge", { with: "dive-b" }],
+    ])
+    expect(sync).toHaveBeenCalledTimes(1)
   })
 })

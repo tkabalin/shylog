@@ -25,6 +25,7 @@ import {
   IconArrowBarToDownDashed,
   IconArrowsHorizontal,
   IconArrowDown,
+  IconArrowMerge,
   IconArrowsDiff,
   IconArrowUp,
   IconArrowWaveRightUp,
@@ -79,6 +80,7 @@ import {
 import { buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DeleteSheet, takeLeave } from "@/dive/delete-sheet"
+import { MergeSheet, nextToMerge } from "@/dive/merge-sheet"
 import { Info } from "@/components/info"
 import { OfflineMark } from "@/components/offline-mark"
 import { UnsyncedBanner } from "@/components/unsynced-banner"
@@ -393,6 +395,13 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
   }, [saved, router])
   const goBack = useBack()
   const [deleting, setDeleting] = useState(false)
+  const [merging, setMerging] = useState(false)
+  // The rest of a dive the watch split, kept while its sheet is open so
+  // the sync after the merge doesn't tear the sheet away.
+  const found = nextToMerge(dive, log.dives)
+  const [kept, setKept] = useState(found)
+  if (!merging && found !== kept) setKept(found)
+  const next = merging ? kept : found
   // Back to the entity it was opened from, or its Log, or a fresh Log
   // takes its place.
   const leave = () => goBack() || closeToLog(router)
@@ -844,6 +853,25 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
           ]}
         />
 
+        {next && (
+          <button
+            type="button"
+            disabled={!connected}
+            onClick={() => setMerging(true)}
+            className="inline-flex h-11 items-center gap-1.5 self-center px-4 text-[15px] font-medium text-primary transition-[opacity,color] duration-150 select-none hover:opacity-70 active:opacity-50 active:duration-0 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60"
+          >
+            <IconArrowMerge aria-hidden className="size-[1.15em]" />
+            Merge with next dive
+          </button>
+        )}
+        {next && (
+          <MergeSheet
+            open={merging}
+            onOpenChange={setMerging}
+            dive={dive}
+            next={next}
+          />
+        )}
         {!dive.deletedAt && (
           <button
             type="button"

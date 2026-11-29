@@ -1,4 +1,4 @@
-import type { PatchDiveRequest } from "@shylog/core"
+import type { DiveId, PatchDiveRequest } from "@shylog/core"
 
 import { apiClient } from "@/api/client"
 
@@ -85,4 +85,18 @@ export const deleteDive = (
 export const restoreDive = (diveId: string, fetch?: typeof globalThis.fetch) =>
   commit(
     apiClient(fetch).api.dives[":id"].restore.$post({ param: { id: diveId } })
+  )
+
+// The dive after it, the second half of one the watch split, joins it and
+// leaves the log. The detail stays on the merged dive.
+export const mergeWithNext = (
+  diveId: string,
+  next: DiveId,
+  fetch?: typeof globalThis.fetch
+) =>
+  commit(
+    apiClient(fetch).api.dives[":id"].merge.$post({
+      param: { id: diveId },
+      json: { with: next },
+    })
   )
