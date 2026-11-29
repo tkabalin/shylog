@@ -1,6 +1,7 @@
-import { patchDiveRequest } from "@shylog/core"
+import { mergeDivesRequest, patchDiveRequest } from "@shylog/core"
 
 import { setDeleted } from "../apply/dive.ts"
+import { mergeDives } from "../apply/merge-dives.ts"
 import { applyDiveEdit } from "../edits.ts"
 import { factory } from "../factory.ts"
 import { json } from "../validate.ts"
@@ -23,6 +24,17 @@ export const dives = factory
       change(db, (now) => setDeleted(db, diveId, true, now), {
         type: "deleteDive",
         payload: { diveId },
+      })
+    )
+  })
+  .post("/dives/:id/merge", json(mergeDivesRequest), (c) => {
+    const { db } = c.var.deps
+    const into = c.req.param("id")
+    const from = c.req.valid("json").with
+    return c.json(
+      change(db, () => mergeDives(db, into, from), {
+        type: "mergeDives",
+        payload: { into, from },
       })
     )
   })

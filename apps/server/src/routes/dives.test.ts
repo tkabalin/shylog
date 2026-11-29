@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { apiHeaders, origin, send, testApp } from "../../test/app.ts"
+import { testDb } from "../../test/db.ts"
 import { diveId, seededDb } from "../../test/fixture.ts"
+import { syntheticXml } from "../../test/uddf-fixtures.ts"
 import type { Db } from "../db/open.ts"
+import { applyImport } from "../import/apply.ts"
+import { storePreview } from "../import/preview.ts"
 import type { Log } from "./log.ts"
 
 let db: Db
@@ -287,5 +291,61 @@ describe("DELETE /api/dives/:id and restore", () => {
     expect((await send(app, "DELETE", "/api/dives/dive-nowhere")).status).toBe(
       404
     )
+  })
+})
+
+describe("POST /api/dives/:id/merge", () => {
+  // The halves of the split fixture dive, imported as two dives.
+  function halves() {
+    const split = testDb()
+    const preview = storePreview(split, syntheticXml("split.uddf"))
+    applyImport(split, preview.id, {
+      revision: preview.revision,
+      pairs: [],
+      add: preview.newDives.map((dive) => dive.ref),
+      include: [],
+    })
+    const ids = split
+      .prepare("SELECT id FROM dives ORDER BY start_time")
+      .pluck()
+      .all() as string[]
+    return { app: testApp({ db: split }), db: split, ids }
+  }
+
+  it("merges the next dive in, replies with the version and journals", async () => {
+    const { app, db, ids } = halves()
+    const res = await send(app, "POST", `/api/dives/${ids[0]}/merge`, {
+      with: ids[1],
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ version: expect.any(String) })
+    expect(db.prepare("SELECT count(*) FROM dives").pluck().get()).toBe(2)
+    expect(
+      db.prepare("SELECT type, payload FROM ops ORDER BY seq DESC").get()
+    ).toEqual({
+      type: "mergeDives",
+      payload: JSON.stringify({ into: ids[0], from: ids[1] }),
+    })
+  })
+
+  it("is 409 for dives that can't merge, and 400 without the next one", async () => {
+    const { app, ids } = halves()
+    const refused = await send(app, "POST", `/api/dives/${ids[1]}/merge`, {
+      with: ids[2],
+    })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({
+      error: expect.stringContaining("within 30 minutes"),
+    })
+    expect(
+      (await send(app, "POST", `/api/dives/${ids[0]}/merge`, {})).status
+    ).toBe(400)
+    expect(
+      (
+        await send(app, "POST", `/api/dives/dive-gone/merge`, {
+          with: ids[1],
+        })
+      ).status
+    ).toBe(404)
   })
 })

@@ -158,6 +158,15 @@ export function generate(): Record<string, string> {
       [withExtras(dive(63))],
       `    <mix id="mix(18/45)">\n      <name>TX 18/45</name>\n      <o2>0.18</o2>\n      <he>0.45</he>\n    </mix>\n`
     ),
+    // Dive 63 ends at 1.3 m at 2502 s, as the watch ends a dive.
+    "split.uddf": file(
+      "Dive 64 moved to start 8 minutes after dive 63's last sample, as the second half of a dive the watch split when the diver stayed up; dive 65 as it was.",
+      [
+        dive(63),
+        withStart(dive(64), () => shift("2026-07-22T08:12:19", 2502 + 480)),
+        dive(65),
+      ]
+    ),
     // Dive 63 (32.66 m) on EANx36: about 1.54 bar at depth, over 1.4.
     "high-po2.uddf": file(
       "Dive 63 on EANx36, reaching a PO2 over 1.4 bar.",

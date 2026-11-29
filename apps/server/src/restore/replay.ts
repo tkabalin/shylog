@@ -21,6 +21,7 @@ import {
   putEntity,
 } from "../apply/entity.ts"
 import { setEntityDives } from "../apply/entity-dives.ts"
+import { mergeDives } from "../apply/merge-dives.ts"
 import { mergeEntity } from "../apply/merge.ts"
 import { putPacking } from "../apply/packing.ts"
 import { putSettings } from "../apply/settings.ts"
@@ -94,6 +95,11 @@ const entries: Record<
   restoreDive: {
     apply: (db, { diveId }: { diveId: string }, at) =>
       setDeleted(db, diveId, false, at),
+    derived: true,
+  },
+  mergeDives: {
+    apply: (db, { into, from }: { into: string; from: string }) =>
+      mergeDives(db, into, from),
     derived: true,
   },
   putEntity: {

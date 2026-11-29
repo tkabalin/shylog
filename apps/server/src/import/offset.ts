@@ -1,6 +1,6 @@
-import { likelySame, localSeconds } from "@shylog/core"
+import { canJoin, likelySame, localSeconds } from "@shylog/core"
 
-import { pairDay, type HandDive, type ShiftedDive } from "./pairing.ts"
+import { joined, pairDay, type HandDive, type ShiftedDive } from "./pairing.ts"
 
 // Wide enough for any two time zones a trip spans from home.
 const widest = 14 * 60
@@ -32,8 +32,8 @@ export interface Estimates {
 }
 
 // The clock offset, in minutes, for each hand-logged day: of the offsets a
-// similar hand and computer dive suggest, the one pairing most of the day's
-// hand dives, the smallest on a tie. A day where none pairs is left out.
+// similar hand and computer dive (or a split dive's two halves) suggest, the
+// one pairing most hand dives, the smallest on a tie. A day none pairs is out.
 export function estimateOffsets(
   hands: readonly HandDive[],
   computers: readonly ShiftedDive[]
@@ -81,9 +81,15 @@ export function estimateOffsets(
       .sort((a, b) => a.index - b.index)
     const free = inReach.map(({ computer }) => computer)
     const suggested = new Set<number>()
+    const halves = inReach.flatMap(({ computer, start }) => {
+      const next = starts[firstFrom(start + 1)]?.computer
+      return next && !claimed.has(next.ref) && canJoin(computer, next)
+        ? [{ computer: joined([computer, next]), start }]
+        : []
+    })
     for (const hand of dayHands) {
       const handStart = localSeconds(hand.startTime)
-      for (const { computer, start } of inReach) {
+      for (const { computer, start } of [...inReach, ...halves]) {
         const offset = toFifteen((handStart - start) / 60)
         if (
           Math.abs(offset) <= widest &&
@@ -100,7 +106,9 @@ export function estimateOffsets(
         .map((computer) => shifted(computer, offset))
         .filter((computer) => dateOf(computer.startTime) === date)
       const pairs = pairDay(dayHands, onDay)
-      if (pairs.size > best.pairs.size) best = { offset, pairs }
+      // Hand dives paired, as a split dive's halves pair one.
+      if (new Set(pairs.values()).size > new Set(best.pairs.values()).size)
+        best = { offset, pairs }
     }
     if (!best.pairs.size) continue
     offsets.set(date, best.offset)

@@ -1,3 +1,5 @@
+import { partOffsets } from "@shylog/core"
+
 import type { Db } from "../db/open.ts"
 import { prepared } from "../db/prepared.ts"
 import { fingerprint } from "../import/fingerprint.ts"
@@ -15,10 +17,9 @@ export interface Stop {
   end: number | null
 }
 
-// Each dive in the download with mandatory stops that matches a dive in
-// the log without any. Deleted dives count, so a restored one has them too.
-// A log dive two downloaded dives match is left alone and named in `twice`,
-// as which stops are its can't be told.
+// Each downloaded dive with stops matching a log dive without any, deleted
+// ones too. A split dive's parts' stops shift to their times in it; a log
+// dive one downloaded dive matches twice is left alone, named in `twice`.
 export function stopsToAdd(db: Db, uddf: string) {
   const owner = prepared<[string], string>(
     db,
@@ -28,22 +29,52 @@ export function stopsToAdd(db: Db, uddf: string) {
     db,
     "SELECT 1 FROM events WHERE dive_id = ? AND type = 'mandatory-stop'"
   ).pluck()
+  // A fingerprint starts with the start on the computer's clock, and a
+  // joined dive's first part starts first.
+  const firstStart = prepared<[string], string>(
+    db,
+    "SELECT min(substr(fingerprint, 1, 19)) FROM fingerprints WHERE dive_id = ?"
+  ).pluck()
   const matched = readUddf(uddf).flatMap((dive) => {
     const stops = dive.events
       .filter((event) => event.type === "mandatory-stop")
       .map(({ start, end }) => ({ start, end }))
-    const diveId = stops.length ? owner.get(fingerprint(dive)) : undefined
-    return diveId && !has.get(diveId)
-      ? [{ diveId, startTime: dive.startTime, stops }]
-      : []
+    const print = fingerprint(dive)
+    const diveId = stops.length ? owner.get(print) : undefined
+    if (!diveId || has.get(diveId)) return []
+    const offset = partOffsets([firstStart.get(diveId)!, dive.startTime])[1]
+    return [{ diveId, print, startTime: dive.startTime, offset, stops }]
   })
-  const counts = new Map<string, number>()
-  for (const { diveId } of matched)
-    counts.set(diveId, (counts.get(diveId) ?? 0) + 1)
-  return {
-    found: matched.filter(({ diveId }) => counts.get(diveId) === 1),
-    twice: matched.filter(({ diveId }) => counts.get(diveId)! > 1),
+  const groups = new Map<string, typeof matched>()
+  for (const found of matched)
+    groups.set(found.diveId, [...(groups.get(found.diveId) ?? []), found])
+  type Found = { diveId: string; startTime: string; stops: Stop[] }
+  const found: Found[] = []
+  const twice: Found[] = []
+  for (const [diveId, parts] of groups) {
+    if (new Set(parts.map((part) => part.print)).size < parts.length) {
+      twice.push(
+        ...parts.map(({ diveId, startTime, stops }) => ({
+          diveId,
+          startTime,
+          stops,
+        }))
+      )
+      continue
+    }
+    parts.sort((a, b) => a.offset - b.offset)
+    found.push({
+      diveId,
+      startTime: parts[0].startTime,
+      stops: parts.flatMap(({ offset, stops }) =>
+        stops.map(({ start, end }) => ({
+          start: start + offset,
+          end: end == null ? null : end + offset,
+        }))
+      ),
+    })
   }
+  return { found, twice }
 }
 
 // Replayed as journalled. The dive's count of Events rows its stops take
