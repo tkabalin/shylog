@@ -1541,6 +1541,25 @@ Deferred, or to watch:
 - [x] Merge with next dive
 - [ ] The owner's split dive imported and checked on the phone
 
+**Notes for the next session** (written 29 November 2026, branch `feat/join-split-dives`)
+
+Decisions taken while building (D66 has the owner's):
+
+- Core's `join.ts` holds the one rule both entry points use (`joinProfiles`, `joinFigures`, `canJoin`, 30 minutes); the import joins `ReadDive`s (`import/join.ts`) and the merge rebuilds each half from its stored fragments, then both write through `importDive`, so hand values, differing readings and the profile follow one path.
+- The 0 m gap samples are added only when the parts are more than two seconds apart, and are written to the export as plain waypoints, so Subsurface reading it leaves the gap out of the duration too.
+- A preview's computer dive now names its model, so only one computer's dives join; an older stored preview, which lacks it, allows the join and apply checks the models. Apply also refuses parts that overlap or are over 30 minutes apart, as the request schema no longer refuses a dive paired twice.
+- `importDive` now replaces a reading kept beside a hand value even where the new one matches it, which only a merge meets, as a paired dive has no reading before its import.
+- The merge measures the gap from the earlier dive's last sample rather than its figures, as a dive brought back from Shylog's own export holds hand values in its fragment. It reads the halves' figures from the fragments, takes a minimum as an import does (an export's where given, else the samples'), never fills a field the diver cleared, and clears a hand row's reading when the joined dive has none.
+- The phone offers Merge with next dive from the log view's own order (start time, then the server's numbering), so dives starting together agree with the server; a refusal disables the sheet's button rather than offering Try again.
+- From review: the Paired row's site name truncates on its own so "· 2 D4i dives joined" always shows; the computer dive's card says "Part 1 of 2"; the takeover note names every part it unpairs.
+
+Deferred, or to watch:
+
+- On the phone: the merge sheet and the joined profile, and importing the owner's real split dive, the last box above. Whether the proposal finds it depends on the hand-logged duration: logged as the whole dive including the surface, it can miss the same-dive test's 5 minutes or 10 %, and then the review's pairing by hand joins it.
+- The hand dive's own pairing screen marks every part as chosen in one radio group, and lists them newest first (Part 2 above Part 1), as every list runs newest first (issue #64).
+- Left as they are from the visual review: the shared Button's disabled contrast in dark mode and the option rows' faint focus ring, which predate this branch.
+- The full test suite and coverage run in CI only; locally only the tests the change touched were run, the host being slow.
+
 ---
 
 ## Next steps
