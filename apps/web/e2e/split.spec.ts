@@ -71,9 +71,25 @@ test("joins the halves of a split dive to the dive logged by hand @writes", asyn
       "Joined with the 09:02 D4i dive, 8 min at the surface between"
     )
   ).toBeVisible()
+  // Paired alone, the other half is added as a new dive instead.
+  const footer = page.getByText(/paired · \d+ new/)
+  await page.getByRole("radio", { name: /Pair this part alone/ }).click()
+  await expect(page.getByText(/Joined with the 09:02/)).toHaveCount(0)
   await page.goBack()
   await page.goBack()
   await expect(page).toHaveURL(/\/import\/review$/)
+  await expect(footer).toHaveText("1 paired · 2 new")
+  // The other half's own screen joins it back.
+  await page.getByRole("link").filter({ hasText: "09:02" }).click()
+  await page.getByRole("radio").filter({ hasText: "86 min" }).click()
+  await expect(
+    page.getByText(
+      "Joined with the 08:12 D4i dive, 8 min at the surface between"
+    )
+  ).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/import\/review$/)
+  await expect(footer).toHaveText("1 paired · 1 new")
 
   await page.getByRole("button", { name: "Import 2 dives" }).click()
   await expect(page).toHaveURL(/\/import\/done$/)
