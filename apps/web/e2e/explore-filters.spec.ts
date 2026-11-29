@@ -201,6 +201,36 @@ test.describe("at phone width", () => {
       .poll(() => fold.evaluate((el) => el.getBoundingClientRect().width))
       .toBe(0)
   })
+  test("keeps the count's word as filters clear", async ({ page }) => {
+    await page.goto("/explore?types=wreck&depth=18-30&wind=se")
+    await drawn(page)
+    const count = page.getByRole("button", { name: /^List of/ })
+    // Every frame from the tap until Clear has folded away: the count grows
+    // (6 to all the sites) while Clear's room is still there, which once
+    // folded the word away and back.
+    await count.evaluate((button) => {
+      const word = button.querySelector("span > span")!
+      const widths: number[] = []
+      const start = performance.now()
+      Object.assign(window, {
+        countWidths: new Promise<number[]>((done) => {
+          const tick = () => {
+            widths.push(word.getBoundingClientRect().width)
+            if (performance.now() - start < 1000) requestAnimationFrame(tick)
+            else done(widths)
+          }
+          requestAnimationFrame(tick)
+        }),
+      })
+    })
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(count).toHaveAccessibleName(`List of ${sites.length} sites`)
+    const widths = await page.evaluate(
+      () =>
+        (window as unknown as { countWidths: Promise<number[]> }).countWidths
+    )
+    expect(Math.min(...widths)).toBeGreaterThan(0)
+  })
 })
 
 test.describe("at desktop width", () => {
