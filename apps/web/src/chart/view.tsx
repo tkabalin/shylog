@@ -280,7 +280,11 @@ function LaneReading({
   const point = model?.points[index]
   return (
     point?.temperature != null && (
-      <span aria-hidden className="font-medium text-foreground">
+      <span
+        aria-hidden
+        data-slot="lane-reading"
+        className="font-medium text-foreground"
+      >
         {temperature(point.temperature)} °C
       </span>
     )

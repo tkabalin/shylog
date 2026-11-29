@@ -41,6 +41,9 @@ test("shares fixture dive 63 as an image, personal details left out", async ({
   await expect(copy.getByText("Cylinder and gas")).toBeVisible()
   await expect(diveSection).toBeVisible()
   await expect(copy.getByText("Profile", { exact: true })).toBeVisible()
+  // A picture can't be scrubbed, so no crosshair or its readings.
+  await expect(copy.locator("[data-slot=crosshair]").first()).toBeHidden()
+  await expect(copy.locator("[data-slot=readout]")).toBeHidden()
   await expect(copy.getByText("Dive 33")).toHaveCount(0)
 
   const share = sheet.getByRole("button", { name: "Share" })

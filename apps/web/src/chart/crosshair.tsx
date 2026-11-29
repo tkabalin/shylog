@@ -104,6 +104,7 @@ export const Crosshair = memo(function Crosshair({
     <svg
       ref={ref}
       aria-hidden
+      data-slot="crosshair"
       width={1}
       height={bottom - top}
       className="pointer-events-none absolute left-0 -z-10 will-change-transform"
@@ -122,6 +123,7 @@ export const Crosshair = memo(function Crosshair({
     <svg
       ref={ref}
       aria-hidden
+      data-slot="crosshair"
       width={dot * 2}
       height={dot * 2}
       viewBox={`${-dot} ${-dot} ${dot * 2} ${dot * 2}`}
