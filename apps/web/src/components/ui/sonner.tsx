@@ -80,11 +80,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
 // Sonner holds a toast while the mouse is over it, until mouseleave; a tap's
 // emulated mouse events never leave, so it stayed up. Those after a touch
-// that land on a toast don't reach React; a real mouse's do.
+// don't reach React; a real mouse's do, as it sends pointer events first.
 function holdOnlyForMice() {
-  let touched = -Infinity
+  let touched = false
   const touch = (event: PointerEvent) => {
-    if (event.pointerType === "touch") touched = event.timeStamp
+    touched = event.pointerType === "touch"
   }
   const toaster = (node: EventTarget | null) =>
     node instanceof Element && !!node.closest("[data-sonner-toaster]")
@@ -92,18 +92,21 @@ function holdOnlyForMice() {
   // enter from; leaving a toast for a button still enters the button.
   const drop = (event: MouseEvent) => {
     const into = event.type === "mouseout" ? event.relatedTarget : event.target
-    if (event.timeStamp - touched < 1000 && toaster(into))
-      event.stopPropagation()
+    if (touched && toaster(into)) event.stopPropagation()
   }
   const options = { capture: true }
   document.addEventListener("pointerdown", touch, options)
   document.addEventListener("pointerup", touch, options)
+  document.addEventListener("pointerover", touch, options)
+  document.addEventListener("pointermove", touch, options)
   document.addEventListener("mouseover", drop, options)
   document.addEventListener("mouseout", drop, options)
   document.addEventListener("mousemove", drop, options)
   return () => {
     document.removeEventListener("pointerdown", touch, options)
     document.removeEventListener("pointerup", touch, options)
+    document.removeEventListener("pointerover", touch, options)
+    document.removeEventListener("pointermove", touch, options)
     document.removeEventListener("mouseover", drop, options)
     document.removeEventListener("mouseout", drop, options)
     document.removeEventListener("mousemove", drop, options)
