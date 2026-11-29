@@ -102,7 +102,7 @@ describe("importApplyRequest", () => {
     ).toBe(false)
   })
 
-  it("refuses a logged dive paired twice", () => {
+  it("takes a logged dive paired twice, as a split dive's parts", () => {
     expect(
       importApplyRequest.safeParse({
         ...request,
@@ -111,7 +111,7 @@ describe("importApplyRequest", () => {
           { computerDive: "id122", diveId: "dive-1" },
         ],
       }).success
-    ).toBe(false)
+    ).toBe(true)
   })
 })
 

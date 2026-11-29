@@ -36,6 +36,9 @@ export const computerDiveSchema = z.strictObject({
   site: z.string().nullable().optional(),
   // Helium or under 20.9 % oxygen: imported on air, which the review says.
   unsupportedGas: z.boolean(),
+  // The model the file names for this dive, so only one computer's dives are
+  // joined; absent from previews stored before dives could be joined.
+  computerModel: z.string().nullable().optional(),
 })
 export type ComputerDive = z.output<typeof computerDiveSchema>
 
@@ -150,7 +153,9 @@ export type ImportOffsetRequest = z.output<typeof importOffsetRequest>
 
 // `POST /api/import/:id/apply`. Computer dives in none of these lists are
 // skipped and get no fingerprint; `include` takes left-out dives (freedives
-// and dives under five minutes) as new dives. A dive is named once.
+// and dives under five minutes) as new dives. A computer dive is named once;
+// a logged dive paired with several takes them as the parts of a dive the
+// watch split, which the server joins.
 export const importApplyRequest = z
   .strictObject({
     // The preview's revision the choices were made on.
@@ -184,14 +189,6 @@ export const importApplyRequest = z
       ctx.addIssue({
         code: "custom",
         message: "A computer dive is named more than once",
-      })
-    }
-    const dives = request.pairs.map((pair) => pair.diveId)
-    if (new Set(dives).size !== dives.length) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A logged dive is paired more than once",
-        path: ["pairs"],
       })
     }
   })

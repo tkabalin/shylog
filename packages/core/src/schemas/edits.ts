@@ -43,6 +43,10 @@ export const patchDiveRequest = z
   )
 export type PatchDiveRequest = z.output<typeof patchDiveRequest>
 
+// `POST /api/dives/:id/merge`: the dive after it, which the watch split from
+// it, joins it and leaves the log.
+export const mergeDivesRequest = z.strictObject({ with: idSchema("dive") })
+
 // `PUT /api/entities/:kind/:id`. A new id creates the entity, so the server
 // then checks the body against the full `entityFields` instead. Only the
 // server knows a site's stored body of water, so it re-derives the water type.
