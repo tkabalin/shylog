@@ -4,6 +4,7 @@ import {
   useState,
   type ComponentType,
   type ReactNode,
+  type RefObject,
 } from "react"
 import {
   currents,
@@ -48,6 +49,7 @@ import {
   IconRestore,
   IconRipple,
   IconScubaDivingTank,
+  IconShare2,
   IconSun,
   IconTrash,
   IconTemperatureSnow,
@@ -77,10 +79,11 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DeleteSheet, takeLeave } from "@/dive/delete-sheet"
 import { MergeSheet, nextToMerge } from "@/dive/merge-sheet"
+import { ShareSheet, type ShareOptions } from "@/dive/share-sheet"
 import { Info } from "@/components/info"
 import { OfflineMark } from "@/components/offline-mark"
 import { UnsyncedBanner } from "@/components/unsynced-banner"
@@ -175,10 +178,12 @@ function DeskBar({
   dive,
   site,
   editable,
+  onShare,
 }: {
   dive: Dive
   site: string | undefined
   editable: boolean
+  onShare: () => void
 }) {
   const router = useRouter()
   const goBack = useBack()
@@ -227,6 +232,12 @@ function DeskBar({
           A deleted dive is restored before it can be edited. */}
       <span className="mr-4 flex items-center gap-3 justify-self-end">
         <OfflineMark show={!editable} />
+        {!dive.deletedAt && (
+          <Button variant="outline" onClick={onShare}>
+            <IconShare2 data-icon="inline-start" />
+            Share
+          </Button>
+        )}
         {!dive.deletedAt &&
           (editable ? (
             <Link
@@ -353,14 +364,6 @@ function useBar() {
 
 function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
   const site = log.sites.get(dive.siteId)
-  const region = site?.regionId ? log.regions.get(site.regionId) : undefined
-  const links = log.links.get(dive.id)
-  const names = (ids: string[] | undefined) =>
-    ids
-      ?.map((id) => log.people.get(id)?.name)
-      .filter(Boolean)
-      .join(", ") || null
-  const figures = diveFigures(dive, log)
   const differing = differences(dive, log.fieldMeta.get(dive.id))
   // Opened before it uploaded: its banner stays to fold away.
   const [wasDraft] = useState(!!dive.draft)
@@ -396,6 +399,7 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
   const goBack = useBack()
   const [deleting, setDeleting] = useState(false)
   const [merging, setMerging] = useState(false)
+  const [sharing, setSharing] = useState(false)
   // The rest of a dive the watch split, kept while its sheet is open so
   // the sync after the merge doesn't tear the sheet away.
   const found = nextToMerge(dive, log.dives)
@@ -411,11 +415,6 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
   const connected = useConnected()
   const editable = connected || !!dive.draft
 
-  const visibility =
-    dive.visibility != null
-      ? `${dive.visibility} m`
-      : label(visibilityRatings, dive.visibilityRating)
-
   return (
     <div className="flex flex-col">
       <header
@@ -425,7 +424,12 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
         className="sticky top-0 z-30 grid h-[calc(3.25rem+env(safe-area-inset-top))] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center border-b border-transparent bg-background px-2 pt-[env(safe-area-inset-top)] transition-[border-color] duration-200 data-scrolled:border-border md:px-[max(0.5rem,calc((100%-48rem)/2))] desk:grid-cols-[minmax(0,1fr)_auto] desk:gap-x-4"
       >
         {desk ? (
-          <DeskBar dive={dive} site={site?.name} editable={editable} />
+          <DeskBar
+            dive={dive}
+            site={site?.name}
+            editable={editable}
+            onShare={() => setSharing(true)}
+          />
         ) : (
           <>
             <BackLink />
@@ -438,6 +442,16 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
             </span>
             <span className="flex items-center justify-self-end">
               <OfflineMark show={!editable} className="mx-1" />
+              {!dive.deletedAt && (
+                <button
+                  type="button"
+                  aria-label="Share"
+                  onClick={() => setSharing(true)}
+                  className="inline-flex size-11 items-center justify-center text-primary transition-opacity duration-150 select-none hover:opacity-70 active:opacity-50 active:duration-0"
+                >
+                  <IconShare2 aria-hidden className="size-5.5" />
+                </button>
+              )}
               {!dive.deletedAt &&
                 (editable ? (
                   <Link
@@ -466,393 +480,135 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
       {/* Wide screens keep the dive to a column, with the bar's actions
           over it, as the form does. */}
       <div className="flex flex-col gap-6 px-4 pt-5 pb-8 md:mx-auto md:w-full md:max-w-3xl">
-        <section className="flex flex-col gap-1 px-1">
-          {/* A refused draft has no number, nor room kept for one. */}
-          {(dive.deletedAt ||
-            dive.ignored ||
-            dive.number != null ||
-            dive.provisional != null) && (
-            <p className="flex min-h-5.5 items-center text-sm font-medium text-muted-foreground tabular-nums">
-              {dive.deletedAt ? (
-                <span className="inline-flex h-5.5 items-center gap-1 rounded-full bg-muted pr-2 pl-1.5 text-xs font-medium">
-                  <IconTrash aria-hidden className="size-3.5" />
-                  Deleted {deletedDay(dive.deletedAt)}
-                </span>
-              ) : dive.ignored ? (
-                <>
-                  <IconEyeOff aria-hidden className="size-4" />
-                  <span className="sr-only">Ignored</span>
-                </>
-              ) : dive.number != null ? (
-                // Fills in step with the banner fading once the dive uploads.
-                <span className="inline-flex h-5.5 items-center rounded-full bg-primary/12 px-2.5 text-[13px] font-semibold text-primary transition-[background-color,box-shadow] duration-150 ease-out">
-                  Dive {dive.number}
-                </span>
+        <DiveSummary
+          dive={dive}
+          log={log}
+          titleRef={title}
+          headlineRef={headline}
+          lead={
+            <>
+              {/* A refused draft has no number, nor room kept for one. */}
+              {(dive.deletedAt ||
+                dive.ignored ||
+                dive.number != null ||
+                dive.provisional != null) && (
+                <p className="flex min-h-5.5 items-center text-sm font-medium text-muted-foreground tabular-nums">
+                  {dive.deletedAt ? (
+                    <span className="inline-flex h-5.5 items-center gap-1 rounded-full bg-muted pr-2 pl-1.5 text-xs font-medium">
+                      <IconTrash aria-hidden className="size-3.5" />
+                      Deleted {deletedDay(dive.deletedAt)}
+                    </span>
+                  ) : dive.ignored ? (
+                    <>
+                      <IconEyeOff aria-hidden className="size-4" />
+                      <span className="sr-only">Ignored</span>
+                    </>
+                  ) : dive.number != null ? (
+                    // Fills in step with the banner fading once the dive uploads.
+                    <span className="inline-flex h-5.5 items-center rounded-full bg-primary/12 px-2.5 text-[13px] font-semibold text-primary transition-[background-color,box-shadow] duration-150 ease-out">
+                      Dive {dive.number}
+                    </span>
+                  ) : (
+                    // The number the server will give it, outlined rather than
+                    // filled until it does.
+                    dive.provisional != null && (
+                      <span className="inline-flex h-5.5 items-center rounded-full px-2.5 text-[13px] font-semibold text-primary ring-1 ring-primary/40 transition-[background-color,box-shadow] duration-150 ease-out ring-inset">
+                        Dive {dive.provisional}
+                        <span className="sr-only">, provisional</span>
+                      </span>
+                    )
+                  )}
+                </p>
+              )}
+              {/* What the number means, unfolding with the burst once the
+              server has numbered the dive, so the page never jumps. */}
+              {line && (
+                <Fold key={shown.times} open={!!milestone} appear>
+                  <p className="pt-0.5 text-sm font-medium text-pretty text-primary">
+                    {line}
+                  </p>
+                </Fold>
+              )}
+            </>
+          }
+          notice={
+            <>
+              {dive.deletedAt || restoring ? (
+                // Once restored it folds away rather than the page jumping up
+                // under the thumb that tapped Restore.
+                <Fold
+                  open={!!dive.deletedAt}
+                  appear={false}
+                  onFolded={() => setRestoring(false)}
+                  className="-mt-2"
+                >
+                  <div className="flex min-h-12 items-center gap-2.5 rounded-xl bg-muted py-1.5 pr-1.5 pl-3.5 text-sm">
+                    <span className="flex-1 text-muted-foreground">
+                      Not in your log, stats or export
+                    </span>
+                    <button
+                      type="button"
+                      disabled={restoring || !connected}
+                      onClick={async () => {
+                        setRestoring(true)
+                        // Kept until the fold ends. A failure, or a sync that
+                        // didn't land, leaves it as it was to try again.
+                        const back = await restore(dive.id, site?.name)
+                        if (!back || currentLog()?.dive.get(dive.id)?.deletedAt)
+                          setRestoring(false)
+                      }}
+                      // Reaches 44px tall, as the cards' Restore does.
+                      className={cn(
+                        "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2.5 font-medium transition-opacity duration-150 select-none after:absolute after:inset-x-0 after:-inset-y-1 hover:opacity-70 active:opacity-50 active:duration-0 disabled:opacity-50",
+                        connected
+                          ? "bg-primary/12 text-primary"
+                          : "bg-muted text-muted-foreground disabled:opacity-100"
+                      )}
+                    >
+                      <IconRestore aria-hidden className="size-4" />
+                      Restore
+                    </button>
+                  </div>
+                </Fold>
+              ) : wasDraft ? (
+                // Folds away once the dive has uploaded, rather than the page
+                // jumping up by its height under the thumb.
+                <Fold open={!!dive.draft} appear={false} className="-mt-2">
+                  <UnsyncedBanner dive={dive} />
+                </Fold>
               ) : (
-                // The number the server will give it, outlined rather than
-                // filled until it does.
-                dive.provisional != null && (
-                  <span className="inline-flex h-5.5 items-center rounded-full px-2.5 text-[13px] font-semibold text-primary ring-1 ring-primary/40 transition-[background-color,box-shadow] duration-150 ease-out ring-inset">
-                    Dive {dive.provisional}
-                    <span className="sr-only">, provisional</span>
-                  </span>
+                differing.length > 0 && (
+                  // Leads to the form, where each value can be used or dismissed.
+                  <Link
+                    to="/dive/$diveId/edit"
+                    params={{ diveId: dive.id }}
+                    className="-mt-2 flex min-h-11 items-center gap-2.5 rounded-xl bg-primary/8 px-3.5 text-sm transition-colors duration-150 hover:bg-primary/11 data-press:bg-primary/14 data-press:duration-0"
+                  >
+                    <IconArrowsDiff
+                      aria-hidden
+                      className="size-4.5 shrink-0 text-primary"
+                    />
+                    <span className="flex-1">
+                      {differing.length}{" "}
+                      {differing.length === 1
+                        ? "value differs"
+                        : "values differ"}{" "}
+                      from{" "}
+                      {/* Kept together, so the model never sits alone on a line. */}
+                      <span className="whitespace-nowrap">
+                        the {computerName(dive.computerModel)}
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 font-medium text-primary">
+                      Review
+                      <IconChevronRight aria-hidden className="size-4" />
+                    </span>
+                  </Link>
                 )
               )}
-            </p>
-          )}
-          {/* What the number means, unfolding with the burst once the
-              server has numbered the dive, so the page never jumps. */}
-          {line && (
-            <Fold key={shown.times} open={!!milestone} appear>
-              <p className="pt-0.5 text-sm font-medium text-pretty text-primary">
-                {line}
-              </p>
-            </Fold>
-          )}
-          <h1
-            ref={title}
-            className="text-[30px] leading-9 font-semibold tracking-[-0.035em] [overflow-wrap:anywhere]"
-          >
-            {site?.name}
-          </h1>
-          <p className="flex items-center gap-1.5 text-[15px] [overflow-wrap:anywhere] text-muted-foreground">
-            <IconMap aria-hidden className="size-[1.15em] shrink-0" />
-            {fullPlace(site, region)}
-          </p>
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-3.5 text-[13px] text-muted-foreground tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
-              <IconCalendar aria-hidden className="size-[1.15em]" />
-              {longDate(dive.startTime)}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <IconClockPlay aria-hidden className="size-[1.15em]" />
-              {clockTime(dive.startTime)}
-            </span>
-          </p>
-        </section>
-
-        <dl
-          ref={headline}
-          aria-label="Headline figures"
-          className="grid grid-cols-3 px-1"
-        >
-          <Headline
-            icon={IconArrowBarToDown}
-            term="Max depth"
-            value={depth(dive.maxDepth)}
-            unit="m"
-          />
-          <Headline
-            icon={IconClock}
-            term="Duration"
-            value={minutes(dive.duration)}
-            unit="min"
-          />
-          <Headline
-            icon={IconArrowBarToDownDashed}
-            term="Avg depth"
-            value={dive.averageDepth != null ? depth(dive.averageDepth) : none}
-            unit={dive.averageDepth != null ? "m" : undefined}
-          />
-        </dl>
-
-        {dive.deletedAt || restoring ? (
-          // Once restored it folds away rather than the page jumping up
-          // under the thumb that tapped Restore.
-          <Fold
-            open={!!dive.deletedAt}
-            appear={false}
-            onFolded={() => setRestoring(false)}
-            className="-mt-2"
-          >
-            <div className="flex min-h-12 items-center gap-2.5 rounded-xl bg-muted py-1.5 pr-1.5 pl-3.5 text-sm">
-              <span className="flex-1 text-muted-foreground">
-                Not in your log, stats or export
-              </span>
-              <button
-                type="button"
-                disabled={restoring || !connected}
-                onClick={async () => {
-                  setRestoring(true)
-                  // Kept until the fold ends. A failure, or a sync that
-                  // didn't land, leaves it as it was to try again.
-                  const back = await restore(dive.id, site?.name)
-                  if (!back || currentLog()?.dive.get(dive.id)?.deletedAt)
-                    setRestoring(false)
-                }}
-                // Reaches 44px tall, as the cards' Restore does.
-                className={cn(
-                  "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-2.5 font-medium transition-opacity duration-150 select-none after:absolute after:inset-x-0 after:-inset-y-1 hover:opacity-70 active:opacity-50 active:duration-0 disabled:opacity-50",
-                  connected
-                    ? "bg-primary/12 text-primary"
-                    : "bg-muted text-muted-foreground disabled:opacity-100"
-                )}
-              >
-                <IconRestore aria-hidden className="size-4" />
-                Restore
-              </button>
-            </div>
-          </Fold>
-        ) : wasDraft ? (
-          // Folds away once the dive has uploaded, rather than the page
-          // jumping up by its height under the thumb.
-          <Fold open={!!dive.draft} appear={false} className="-mt-2">
-            <UnsyncedBanner dive={dive} />
-          </Fold>
-        ) : (
-          differing.length > 0 && (
-            // Leads to the form, where each value can be used or dismissed.
-            <Link
-              to="/dive/$diveId/edit"
-              params={{ diveId: dive.id }}
-              className="-mt-2 flex min-h-11 items-center gap-2.5 rounded-xl bg-primary/8 px-3.5 text-sm transition-colors duration-150 hover:bg-primary/11 data-press:bg-primary/14 data-press:duration-0"
-            >
-              <IconArrowsDiff
-                aria-hidden
-                className="size-4.5 shrink-0 text-primary"
-              />
-              <span className="flex-1">
-                {differing.length}{" "}
-                {differing.length === 1 ? "value differs" : "values differ"}{" "}
-                from{" "}
-                {/* Kept together, so the model never sits alone on a line. */}
-                <span className="whitespace-nowrap">
-                  the {computerName(dive.computerModel)}
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-0.5 font-medium text-primary">
-                Review
-                <IconChevronRight aria-hidden className="size-4" />
-              </span>
-            </Link>
-          )
-        )}
-
-        <ProfileCard dive={dive} mod={figures.mod} />
-
-        <Section title="Figures">
-          <Card className="gap-0 py-0">
-            {/* A row of its own, for the width its comparison needs. The
-                gas the board shows here is under Cylinder and gas. */}
-            {figures.sac != null && (
-              <dl className="border-b">
-                <SacFigure sac={figures.sac} rates={recentSac(dive, log)} />
-              </dl>
-            )}
-            <dl className="grid grid-cols-2 *:border-border *:even:border-l *:nth-[n+3]:border-t">
-              <Figure
-                term="Water temperature"
-                value={temperatureRange(
-                  dive.minTemperature,
-                  dive.maxTemperature
-                )}
-                unit="°C"
-              />
-              <Figure
-                term="Surface interval"
-                // "2 h 10" with "min" in the unit's smaller size, as on the board.
-                value={
-                  dive.surfaceInterval === "none"
-                    ? null
-                    : interval(dive.surfaceInterval).replace(/ min$/, "")
-                }
-                unit="min"
-              />
-              <Figure
-                term="Max PO₂"
-                value={figures.maxPo2 != null ? bar(figures.maxPo2) : null}
-                unit="bar"
-                warn={figures.po2Over}
-                // Up to just past the setting, so its mark sits near the end.
-                meter={
-                  figures.maxPo2 != null && (
-                    <Meter
-                      value={figures.maxPo2}
-                      max={figures.limit + 0.2}
-                      mark={figures.limit}
-                      over={figures.po2Over}
-                    />
-                  )
-                }
-              />
-              <Figure
-                term={`MOD at ${figures.limit} bar`}
-                value={figures.mod != null ? depth(figures.mod) : null}
-                unit="m"
-              />
-              <Figure
-                term="CNS at end"
-                value={dive.cns != null ? String(dive.cns) : null}
-                unit="%"
-                warn={dive.cns != null && dive.cns > 100}
-                info={
-                  <Info term="CNS" title="CNS oxygen clock">
-                    Shown against NOAA’s 100% limit. It carries over between
-                    dives and halves every 90 minutes at the surface.
-                  </Info>
-                }
-                meter={
-                  dive.cns != null && (
-                    <Meter value={dive.cns} max={100} over={dive.cns > 100} />
-                  )
-                }
-              />
-              <Figure
-                term="OTU"
-                value={dive.otu != null ? String(dive.otu) : null}
-                // No bar: NOAA's limit is per day, and a bar for one dive
-                // would look safe on a day that went past it.
-                info={
-                  <Info term="OTU" title="Oxygen tolerance units">
-                    NOAA’s limit for repeated days of diving is 300 OTU a day,
-                    across all the day’s dives. A single day allows up to 850.
-                  </Info>
-                }
-              />
-            </dl>
-          </Card>
-        </Section>
-
-        <RowsSection
-          title="Dive"
-          rows={[
-            { term: "Type", value: label(diveTypes, dive.diveType) },
-            ...(dive.diveType === "training"
-              ? [
-                  { term: "Training agency", value: dive.trainingAgency },
-                  { term: "Course", value: dive.trainingCourse },
-                ]
-              : []),
-            {
-              term: "Trip",
-              value: dive.tripId ? log.trips.get(dive.tripId)?.name : null,
-            },
-            {
-              term: "Tags",
-              value: links?.tags.length ? (
-                <span className="flex flex-wrap justify-end gap-1.5">
-                  {links.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary">
-                      {tags[tag as Tag]?.label ?? tag}
-                    </Badge>
-                  ))}
-                </span>
-              ) : null,
-            },
-            {
-              term: "Weight",
-              value: dive.weight != null ? `${dive.weight} kg` : null,
-            },
-          ]}
+            </>
+          }
         />
-
-        <RowsSection
-          title="Cylinder and gas"
-          rows={[
-            {
-              term: "Cylinder material",
-              value: label(cylinderMaterials, dive.cylinderMaterial),
-            },
-            {
-              term: "Cylinder volume",
-              value:
-                dive.cylinderVolume != null
-                  ? `${litres(dive.cylinderVolume)} L`
-                  : null,
-            },
-            { term: "Gas", value: gasDetail(dive.nitrox ? dive.oxygen : null) },
-            {
-              term: "Pressure",
-              value:
-                dive.startPressure != null || dive.endPressure != null
-                  ? `${dive.startPressure ?? none} → ${dive.endPressure ?? none} bar`
-                  : null,
-            },
-          ]}
-        />
-
-        <Section title="Conditions">
-          <Card className="gap-0 py-0">
-            <dl className="grid grid-cols-3 *:not-first:border-l not-last:border-b">
-              <Tile
-                term="Weather"
-                value={label(weathers, dive.weather)}
-                icon={weatherIcon(dive.weather)}
-              />
-              <Tile
-                term="Surface"
-                value={label(surfaces, dive.surface)}
-                icon={surfaceIcon(dive.surface)}
-              />
-              <Tile term="Visibility" value={visibility} icon={IconEye} />
-            </dl>
-            <Rows
-              rows={[
-                {
-                  icon: IconPool,
-                  term: "Entry",
-                  value: label(entries, dive.entry),
-                },
-                {
-                  icon: IconArrowWaveRightUp,
-                  term: "Current",
-                  value: label(currents, dive.current),
-                },
-                {
-                  icon: IconArrowsHorizontal,
-                  term: "Surge",
-                  value: label(surges, dive.surge),
-                },
-                {
-                  icon: IconBarbell,
-                  term: "Workload",
-                  value: label(workloads, dive.workload),
-                },
-                {
-                  icon: IconTemperatureSnow,
-                  term: "Thermal comfort",
-                  value: label(thermalComforts, dive.thermalComfort),
-                },
-              ]}
-            />
-          </Card>
-        </Section>
-
-        <RowsSection
-          title="People"
-          rows={[
-            { icon: IconUsers, term: "Buddies", value: names(links?.buddies) },
-            {
-              icon: IconUserStar,
-              term: "Dive professionals",
-              value: names(links?.professionals),
-            },
-            {
-              icon: IconBuildingStore,
-              term: "Dive centre",
-              value: dive.diveCentreId
-                ? log.diveCentres.get(dive.diveCentreId)?.name
-                : null,
-            },
-          ]}
-        />
-
-        <NotesSection
-          notes={[
-            {
-              icon: IconFish,
-              term: "Notable animals",
-              value: dive.notableAnimals,
-            },
-            {
-              icon: IconScubaDivingTank,
-              term: "Gear",
-              value: dive.gearDetails,
-            },
-            { icon: IconNotes, term: "General", value: dive.notes },
-          ]}
-        />
-
         {next && (
           <button
             type="button"
@@ -885,6 +641,14 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
         )}
         {/* Mounted whatever the dive's state, so the sync that marks it
             deleted doesn't tear the sheet away before the page closes. */}
+        <ShareSheet
+          open={sharing}
+          onOpenChange={setSharing}
+          dive={dive}
+          render={(share) => (
+            <DiveSummary dive={dive} log={log} share={share} />
+          )}
+        />
         <DeleteSheet
           open={deleting}
           onOpenChange={setDeleting}
@@ -894,6 +658,330 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
         />
       </div>
     </div>
+  )
+}
+
+// The dive as the page shows it, from its title to its notes. Sharing
+// draws it again without the number, the page's own notes and controls,
+// and what the sheet's switches leave out.
+function DiveSummary({
+  dive,
+  log,
+  share,
+  titleRef,
+  headlineRef,
+  lead,
+  notice,
+}: {
+  dive: Dive
+  log: LogView
+  share?: ShareOptions
+  titleRef?: RefObject<HTMLHeadingElement | null>
+  headlineRef?: RefObject<HTMLDListElement | null>
+  lead?: ReactNode
+  notice?: ReactNode
+}) {
+  const site = log.sites.get(dive.siteId)
+  const region = site?.regionId ? log.regions.get(site.regionId) : undefined
+  const links = log.links.get(dive.id)
+  const names = (ids: string[] | undefined) =>
+    ids
+      ?.map((id) => log.people.get(id)?.name)
+      .filter(Boolean)
+      .join(", ") || null
+  const figures = diveFigures(dive, log)
+  const personal = !!share?.personal
+  const mine = <T,>(value: T) => (personal ? null : value)
+  const visibility =
+    dive.visibility != null
+      ? `${dive.visibility} m`
+      : label(visibilityRatings, dive.visibilityRating)
+
+  return (
+    <>
+      <section className="flex flex-col gap-1 px-1">
+        {lead}
+        <h1
+          ref={titleRef}
+          className="text-[30px] leading-9 font-semibold tracking-[-0.035em] [overflow-wrap:anywhere]"
+        >
+          {site?.name}
+        </h1>
+        <p className="flex items-center gap-1.5 text-[15px] [overflow-wrap:anywhere] text-muted-foreground">
+          <IconMap aria-hidden className="size-[1.15em] shrink-0" />
+          {fullPlace(site, region)}
+        </p>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3.5 text-[13px] text-muted-foreground tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <IconCalendar aria-hidden className="size-[1.15em]" />
+            {longDate(dive.startTime)}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <IconClockPlay aria-hidden className="size-[1.15em]" />
+            {clockTime(dive.startTime)}
+          </span>
+        </p>
+      </section>
+
+      <dl
+        ref={headlineRef}
+        aria-label="Headline figures"
+        className="grid grid-cols-3 px-1"
+      >
+        <Headline
+          icon={IconArrowBarToDown}
+          term="Max depth"
+          value={depth(dive.maxDepth)}
+          unit="m"
+        />
+        <Headline
+          icon={IconClock}
+          term="Duration"
+          value={minutes(dive.duration)}
+          unit="min"
+        />
+        <Headline
+          icon={IconArrowBarToDownDashed}
+          term="Avg depth"
+          value={dive.averageDepth != null ? depth(dive.averageDepth) : none}
+          unit={dive.averageDepth != null ? "m" : undefined}
+        />
+      </dl>
+
+      {notice}
+      {/* A shared dive leaves out a card that has no profile to show. */}
+      {!(share && (share.profile || !dive.sparkline)) && (
+        <ProfileCard dive={dive} mod={figures.mod} expand={!share} />
+      )}
+
+      <Section title="Figures">
+        <Card className="gap-0 py-0">
+          {/* A row of its own, for the width its comparison needs. The
+                gas the board shows here is under Cylinder and gas. */}
+          {!personal && figures.sac != null && (
+            <dl className="border-b">
+              <SacFigure sac={figures.sac} rates={recentSac(dive, log)} />
+            </dl>
+          )}
+          <dl className="grid grid-cols-2 *:border-border *:even:border-l *:nth-[n+3]:border-t">
+            <Figure
+              term="Water temperature"
+              value={temperatureRange(dive.minTemperature, dive.maxTemperature)}
+              unit="°C"
+            />
+            <Figure
+              term="Surface interval"
+              // "2 h 10" with "min" in the unit's smaller size, as on the board.
+              value={
+                dive.surfaceInterval === "none"
+                  ? null
+                  : interval(dive.surfaceInterval).replace(/ min$/, "")
+              }
+              unit="min"
+            />
+            {!personal && (
+              <>
+                <Figure
+                  term="Max PO₂"
+                  value={figures.maxPo2 != null ? bar(figures.maxPo2) : null}
+                  unit="bar"
+                  warn={figures.po2Over}
+                  // Up to just past the setting, so its mark sits near the end.
+                  meter={
+                    figures.maxPo2 != null && (
+                      <Meter
+                        value={figures.maxPo2}
+                        max={figures.limit + 0.2}
+                        mark={figures.limit}
+                        over={figures.po2Over}
+                      />
+                    )
+                  }
+                />
+                <Figure
+                  term={`MOD at ${figures.limit} bar`}
+                  value={figures.mod != null ? depth(figures.mod) : null}
+                  unit="m"
+                />
+                <Figure
+                  term="CNS at end"
+                  value={dive.cns != null ? String(dive.cns) : null}
+                  unit="%"
+                  warn={dive.cns != null && dive.cns > 100}
+                  info={
+                    <Info term="CNS" title="CNS oxygen clock">
+                      Shown against NOAA’s 100% limit. It carries over between
+                      dives and halves every 90 minutes at the surface.
+                    </Info>
+                  }
+                  meter={
+                    dive.cns != null && (
+                      <Meter value={dive.cns} max={100} over={dive.cns > 100} />
+                    )
+                  }
+                />
+                <Figure
+                  term="OTU"
+                  value={dive.otu != null ? String(dive.otu) : null}
+                  // No bar: NOAA's limit is per day, and a bar for one dive
+                  // would look safe on a day that went past it.
+                  info={
+                    <Info term="OTU" title="Oxygen tolerance units">
+                      NOAA’s limit for repeated days of diving is 300 OTU a day,
+                      across all the day’s dives. A single day allows up to 850.
+                    </Info>
+                  }
+                />
+              </>
+            )}
+          </dl>
+        </Card>
+      </Section>
+
+      <RowsSection
+        title="Dive"
+        rows={[
+          { term: "Type", value: label(diveTypes, dive.diveType) },
+          ...(dive.diveType === "training"
+            ? [
+                { term: "Training agency", value: dive.trainingAgency },
+                { term: "Course", value: dive.trainingCourse },
+              ]
+            : []),
+          {
+            term: "Trip",
+            value: mine(dive.tripId ? log.trips.get(dive.tripId)?.name : null),
+          },
+          {
+            term: "Tags",
+            value: links?.tags.length ? (
+              <span className="flex flex-wrap justify-end gap-1.5">
+                {links.tags.map((tag) => (
+                  <Badge key={tag} variant="secondary">
+                    {tags[tag as Tag]?.label ?? tag}
+                  </Badge>
+                ))}
+              </span>
+            ) : null,
+          },
+          {
+            term: "Weight",
+            value: mine(dive.weight != null ? `${dive.weight} kg` : null),
+          },
+        ]}
+      />
+
+      {!personal && (
+        <RowsSection
+          title="Cylinder and gas"
+          rows={[
+            {
+              term: "Cylinder material",
+              value: label(cylinderMaterials, dive.cylinderMaterial),
+            },
+            {
+              term: "Cylinder volume",
+              value:
+                dive.cylinderVolume != null
+                  ? `${litres(dive.cylinderVolume)} L`
+                  : null,
+            },
+            { term: "Gas", value: gasDetail(dive.nitrox ? dive.oxygen : null) },
+            {
+              term: "Pressure",
+              value:
+                dive.startPressure != null || dive.endPressure != null
+                  ? `${dive.startPressure ?? none} → ${dive.endPressure ?? none} bar`
+                  : null,
+            },
+          ]}
+        />
+      )}
+
+      <Section title="Conditions">
+        <Card className="gap-0 py-0">
+          <dl className="grid grid-cols-3 *:not-first:border-l not-last:border-b">
+            <Tile
+              term="Weather"
+              value={label(weathers, dive.weather)}
+              icon={weatherIcon(dive.weather)}
+            />
+            <Tile
+              term="Surface"
+              value={label(surfaces, dive.surface)}
+              icon={surfaceIcon(dive.surface)}
+            />
+            <Tile term="Visibility" value={visibility} icon={IconEye} />
+          </dl>
+          <Rows
+            rows={[
+              {
+                icon: IconPool,
+                term: "Entry",
+                value: label(entries, dive.entry),
+              },
+              {
+                icon: IconArrowWaveRightUp,
+                term: "Current",
+                value: label(currents, dive.current),
+              },
+              {
+                icon: IconArrowsHorizontal,
+                term: "Surge",
+                value: label(surges, dive.surge),
+              },
+              {
+                icon: IconBarbell,
+                term: "Workload",
+                value: mine(label(workloads, dive.workload)),
+              },
+              {
+                icon: IconTemperatureSnow,
+                term: "Thermal comfort",
+                value: mine(label(thermalComforts, dive.thermalComfort)),
+              },
+            ]}
+          />
+        </Card>
+      </Section>
+
+      {!personal && (
+        <RowsSection
+          title="People"
+          rows={[
+            { icon: IconUsers, term: "Buddies", value: names(links?.buddies) },
+            {
+              icon: IconUserStar,
+              term: "Dive professionals",
+              value: names(links?.professionals),
+            },
+            {
+              icon: IconBuildingStore,
+              term: "Dive centre",
+              value: dive.diveCentreId
+                ? log.diveCentres.get(dive.diveCentreId)?.name
+                : null,
+            },
+          ]}
+        />
+      )}
+
+      <NotesSection
+        notes={[
+          {
+            icon: IconFish,
+            term: "Notable animals",
+            value: dive.notableAnimals,
+          },
+          {
+            icon: IconScubaDivingTank,
+            term: "Gear",
+            value: mine(dive.gearDetails),
+          },
+          { icon: IconNotes, term: "General", value: mine(dive.notes) },
+        ]}
+      />
+    </>
   )
 }
 
