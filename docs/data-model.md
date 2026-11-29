@@ -103,7 +103,7 @@ erDiagram
   dives |o--o{ fingerprints : "matched by"
   dives ||--o{ samples : "has"
   dives ||--o{ events : "has"
-  dives ||--o| import_raw : "imported from"
+  dives ||--o{ import_raw : "imported from"
   certifications ||--o{ certification_images : "has"
   packing_sections ||--o{ packing_items : "holds"
 
@@ -236,6 +236,8 @@ erDiagram
   }
   import_raw {
     TEXT dive_id PK, FK
+    INTEGER part PK "more than one for a dive the watch split"
+    INTEGER offset_seconds "after the first part's start"
     TEXT fragment "original UDDF"
   }
   certifications {
