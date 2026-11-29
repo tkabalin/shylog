@@ -167,4 +167,27 @@ test.describe("the public dive site map @divesites", () => {
       "https://github.com/tkabalin/shylog"
     )
   })
+
+  // No You tab here, so the theme is chosen in Map options, and kept.
+  test("switches the theme from Map options, and keeps it", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "light" })
+    await page.goto("/")
+    await drawn(page)
+    const html = page.locator("html")
+    await expect(html).toHaveClass(/\blight\b/)
+    await page.getByRole("button", { name: "Map options" }).click()
+    const appearance = page
+      .getByRole("dialog")
+      .getByRole("group", { name: "Appearance" })
+    await expect(
+      appearance.getByRole("button", { name: "System" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await appearance.getByRole("button", { name: "Dark" }).click()
+    await expect(html).toHaveClass(/\bdark\b/)
+    await page.reload()
+    await drawn(page)
+    await expect(html).toHaveClass(/\bdark\b/)
+  })
 })
