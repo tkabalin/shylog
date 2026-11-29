@@ -18,8 +18,8 @@ import { useDesk } from "@/hooks/use-desk"
 import { capture, drawn } from "./share"
 
 export interface ShareOptions {
-  // Leave out notes, gear, gas and its figures, people, trip, weight, and
-  // how the dive felt.
+  // Leave out notes, gear, gas and its figures, people, the Dive section
+  // (type, course, trip, tags, weight), and how the dive felt.
   personal: boolean
   profile: boolean
 }
@@ -144,7 +144,7 @@ export function ShareSheet({
       <div className="flex flex-col divide-y">
         <Choice
           label="Leave out personal details"
-          note="Notes, gear, gas, people, trip and weight"
+          note="Type, tags, trip, gas, gear, people and notes"
           checked={personal}
           onChange={setPersonal}
           desk={desk}
