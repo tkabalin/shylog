@@ -29,8 +29,10 @@ export interface PairOption {
   icon?: Icon
   label: ReactNode
   meta: ReactNode
-  // Shown once chosen: what else the choice changes.
+  // Shown once chosen: what else the choice changes, as a warning, or
+  // plainly when it changes nothing for the worse.
   note?: string | null
+  info?: string | null
   current?: boolean
   on: boolean
   onPick: () => void
@@ -61,6 +63,11 @@ function OptionRow({ option }: { option: PairOption }) {
         </span>
         {option.on && option.note && (
           <span className="text-[13px] text-warn">{option.note}</span>
+        )}
+        {option.on && option.info && (
+          <span className="text-[13px] text-pretty text-muted-foreground">
+            {option.info}
+          </span>
         )}
       </span>
       {option.current && (

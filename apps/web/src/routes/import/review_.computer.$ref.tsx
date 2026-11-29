@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { DiveId } from "@shylog/core"
+import { joinGap, type ComputerDive, type DiveId } from "@shylog/core"
 import {
   IconCalendar,
   IconFilePlus,
@@ -34,7 +34,10 @@ import {
   choicesOf,
   choose,
   entries,
+  gapText,
   handDays,
+  joinedEntry,
+  partsOf,
   type Choice,
 } from "@/import/review"
 
@@ -79,25 +82,50 @@ function ComputerPairing() {
   const siteOf = (hand: Dive) =>
     log.sites.get(hand.siteId)?.name ?? "Unknown site"
 
-  // A hand dive another computer dive had as the screen opened.
-  const takenFrom = (diveId: string) => {
-    for (const [other, found] of initial ?? [])
-      if (other !== ref && found.kind === "pair" && found.diveId === diveId)
-        return entries(preview).get(other)
-    return undefined
+  // The computer dives a hand dive had as the screen opened, every part of
+  // a dive the watch split.
+  const takenFrom = (diveId: string) =>
+    [...(initial ?? [])]
+      .filter(
+        ([other, found]) =>
+          other !== ref && found.kind === "pair" && found.diveId === diveId
+      )
+      .map(([other]) => entries(preview).get(other)!.dive)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime))
+  // The other parts of a dive the watch split, when this dive joins them.
+  const joinedTo = (diveId: string) =>
+    partsOf(preview, overrides, diveId)
+      .filter((other) => other !== ref)
+      .map((other) => entries(preview).get(other)!.dive)
+  // "the 08:12 D4i dive, 8 min apart": time at the surface between them.
+  const joinNote = (others: ComputerDive[]) => {
+    const parts = [...others, dive].sort((a, b) =>
+      a.startTime.localeCompare(b.startTime)
+    )
+    const gaps = parts.slice(1).map((part, i) => joinGap(parts[i], part))
+    return `Joined with the ${others
+      .map((other) => clockTime(other.startTime))
+      .join(" and ")} ${name} ${others.length === 1 ? "dive" : "dives"}, ${gaps
+      .map((gap) => gapText(gap))
+      .join(" and ")} at the surface between`
   }
   const option = (hand: Dive, withDay: boolean): PairOption => {
     const other = takenFrom(hand.id)
+    const on = choice.kind === "pair" && choice.diveId === hand.id
+    const joined = on ? joinedTo(hand.id) : []
     return {
       key: hand.id,
       icon: IconMapPin,
       label: siteOf(hand),
       meta: `${withDay ? `${shortDay(hand.startTime)} · ` : ""}${clockTime(hand.startTime)} · ${depth(hand.maxDepth)} m · ${minutes(hand.duration)} min`,
-      note:
-        other &&
-        `Now paired with this dive, so the ${clockTime(other.dive.startTime)} ${name} dive will be left unpaired`,
+      info: joined.length ? joinNote(joined) : null,
+      note: joined.length
+        ? null
+        : other.length
+          ? `Now paired with this dive, so the ${other.map((found) => clockTime(found.startTime)).join(" and ")} ${name} ${other.length === 1 ? "dive" : "dives"} will be left unpaired`
+          : null,
       current: was?.kind === "pair" && was.diveId === hand.id,
-      on: choice.kind === "pair" && choice.diveId === hand.id,
+      on,
       onPick: () => pick({ kind: "pair", diveId: hand.id as DiveId }),
     }
   }
@@ -135,6 +163,10 @@ function ComputerPairing() {
 
   const water = temperatureRange(dive.minTemperature, dive.maxTemperature)
   const paired = choice.kind === "pair" ? log.dive.get(choice.diveId) : null
+  // Compared as the server will join a split dive's parts.
+  const parts =
+    choice.kind === "pair" ? partsOf(preview, overrides, choice.diveId) : [ref]
+  const whole = joinedEntry(parts.map((part) => entries(preview).get(part)!))
   const where = dive.site ?? "Unknown site"
 
   return (
@@ -150,6 +182,8 @@ function ComputerPairing() {
               {dayAndTime(dive.startTime)}
             </span>
             <span className="text-[13px] text-muted-foreground tabular-nums">
+              {parts.length > 1 &&
+                `Part ${parts.indexOf(ref) + 1} of ${parts.length} · `}
               {depth(dive.maxDepth)} m · {minutes(dive.duration)} min
               {water && ` · ${water} °C`}
               {dive.oxygen !== undefined && ` · ${gasDetail(dive.oxygen)}`}
@@ -207,7 +241,12 @@ function ComputerPairing() {
       </ImportSection>
 
       {paired ? (
-        <Compare computer={dive} hand={paired} entry={entry} name={name} />
+        <Compare
+          computer={whole.dive}
+          hand={paired}
+          entry={whole}
+          name={name}
+        />
       ) : (
         <p className="-mt-2 px-1 text-sm leading-normal text-muted-foreground">
           {choice.kind === "add"
