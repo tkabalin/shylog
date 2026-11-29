@@ -312,3 +312,25 @@ export function passedMix(mix: Element, id: string) {
   scrub(copy)
   return serialize(copy)
 }
+
+// A joined dive's parts (see Dives the computer split in the spec): the dive's
+// own elements from its first part, and every part's waypoint extras at their
+// times in the joined dive. A later part's gas switch at its start only sets
+// the gas the dive is already on, so it isn't written.
+export function passThroughParts(
+  parts: readonly { offset: number; fragment: string }[],
+  startMix: string,
+  mixId: (mix: Element) => string
+): PassThrough {
+  const [first, ...later] = parts
+  const joined = passThrough(first.fragment, startMix, mixId)
+  for (const part of later) {
+    const { waypoints } = passThrough(part.fragment, startMix, mixId)
+    for (const [time, items] of waypoints) {
+      const kept =
+        time === 0 ? items.filter((item) => item.name !== "switchmix") : items
+      if (kept.length) joined.waypoints.set(time + part.offset, kept)
+    }
+  }
+  return joined
+}

@@ -15,6 +15,7 @@ import { diveComputer } from "./migrations/010-dive-computer.ts"
 import { packingChecklist } from "./migrations/011-packing-checklist.ts"
 import { cardThumb } from "./migrations/012-card-thumb.ts"
 import { siteMapLink } from "./migrations/013-site-map-link.ts"
+import { importRawParts } from "./migrations/014-import-raw-parts.ts"
 import type { Db } from "./open.ts"
 
 export interface Migration {
@@ -37,6 +38,7 @@ export const migrations: Migration[] = [
   packingChecklist,
   cardThumb,
   siteMapLink,
+  importRawParts,
 ]
 
 export function schemaVersion(db: Db): number {

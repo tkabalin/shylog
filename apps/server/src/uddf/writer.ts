@@ -34,7 +34,7 @@ import type { Db } from "../db/open.ts"
 import { selectEvents, selectSamples } from "../profile.ts"
 import {
   passedMix,
-  passThrough,
+  passThroughParts,
   schemaOrder,
   type Passed,
 } from "./passthrough.ts"
@@ -200,10 +200,11 @@ function build(db: Db) {
 
   const samplesOf = selectSamples(db)
   const eventsOf = selectEvents(db)
-  const fragments = new Map(
-    all<{ diveId: string; fragment: string }>(
-      "SELECT dive_id AS diveId, fragment FROM import_raw"
-    ).map((row) => [row.diveId, row.fragment])
+  const fragments = byDive(
+    all<{ diveId: string; offset: number; fragment: string }>(
+      "SELECT dive_id AS diveId, offset_seconds AS offset, fragment FROM import_raw ORDER BY dive_id, part"
+    ),
+    ({ offset, fragment }) => ({ offset, fragment })
   )
 
   const tanks = new Map<string, DiveRow>()
@@ -418,9 +419,9 @@ function build(db: Db) {
       ` xmlns="${shylogNamespace}"`
     )
     const tank = tankId(dive)
-    const fragment = fragments.get(dive.id)
-    const extra = fragment
-      ? passThrough(fragment, mixId(dive.oxygen ?? airTenths), passedMixId)
+    const parts = fragments.get(dive.id)
+    const extra = parts
+      ? passThroughParts(parts, mixId(dive.oxygen ?? airTenths), passedMixId)
       : null
     return element(
       "dive",

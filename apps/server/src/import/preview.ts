@@ -119,6 +119,7 @@ function entry(dive: ReadDive, day: string, reason: LeftOut | null): Entry {
     oxygen: dive.oxygen,
     site: dive.site?.name ?? null,
     unsupportedGas: dive.unsupportedGas,
+    computerModel: dive.computerModel,
     reason,
   }
 }

@@ -43,6 +43,7 @@ import { logger } from "../log.ts"
 import { storeProfile } from "../profile.ts"
 import { readUddf, type ProfileEvent, type ReadDive } from "../uddf/reader.ts"
 import { fingerprint } from "./fingerprint.ts"
+import { joinReads, type JoinedPart } from "./join.ts"
 import { moveMarker, storedComputer } from "../download/computer.ts"
 import { type LeftOut } from "./freedive.ts"
 import {
@@ -101,6 +102,9 @@ export interface ImportedDive {
   samples: Sample[]
   events: ProfileEvent[]
   fragment: string
+  // A dive the watch split: the later parts' fragments, the samples, events
+  // and figures above being the parts joined. Absent for one computer dive.
+  joined?: JoinedPart[]
 }
 
 // `ref` is the export's id, which names the dive in the preview.
@@ -112,6 +116,8 @@ export type ChunkDive =
       fingerprint: string
       diveId: string
       dive: ImportedDive
+      // The later parts of a dive the watch split, paired with it too.
+      joined?: { ref: string; fingerprint: string }[]
     }
 
 // One importChunk journal entry's payload.
@@ -175,12 +181,10 @@ const partners: Record<string, string> = {
   oxygen: "nitrox",
 }
 
-// Writes one computer dive onto a hand dive it was paired with, or as a new
-// dive. Hand values stay unless the review adopted the computer's for that
-// value; empty fields are filled and marked with their source, and a
-// computer value that differs from a compared hand value is kept beside it.
-// True when one does.
-function importDive(
+// Writes a computer dive onto the hand dive it pairs with, or as a new one:
+// hand values stay unless adopted, empty fields fill, and a differing reading
+// is kept beside a hand value (replaced on a merge). True when one differs.
+export function importDive(
   db: Db,
   diveId: string,
   dive: ImportedDive,
@@ -196,6 +200,8 @@ function importDive(
   // Hand values replaced by the computer's, which differ again if a rule
   // with another hand value sends them back.
   const adopting = new Map<string, unknown>()
+  // Earlier readings beside a hand value that the new one now matches.
+  const matched = new Map<string, unknown>()
   const taken = (field: string) => meta.get(field)?.source === "hand"
 
   const offer = (
@@ -205,12 +211,11 @@ function importDive(
   ) => {
     if (empty(value) || filled.has(field)) return
     if (taken(field)) {
-      if (
-        source === "computer" &&
-        compared.has(field) &&
-        field !== "oxygen" &&
-        !same(before[field], value)
-      ) {
+      if (source === "computer" && compared.has(field) && field !== "oxygen") {
+        if (same(before[field], value)) {
+          if (meta.get(field)?.computerValue != null) matched.set(field, value)
+          return
+        }
         if (adopt.has(field)) {
           next[field] = value
           filled.set(field, "computer")
@@ -375,7 +380,7 @@ function importDive(
       (after[field as keyof Fields] !== undefined || adopting.has(field))
     )
       recordFilled(db, diveId, field, source)
-  for (const [field, value] of differing)
+  for (const [field, value] of [...differing, ...matched])
     recordDiffering(db, diveId, field, value)
 
   prepared(db, "UPDATE dives SET computer_model = ? WHERE id = ?").run(
@@ -386,10 +391,13 @@ function importDive(
   prepared(db, "DELETE FROM samples WHERE dive_id = ?").run(diveId)
   prepared(db, "DELETE FROM events WHERE dive_id = ?").run(diveId)
   storeProfile(db, diveId, after.duration as number, dive.samples, dive.events)
-  prepared(
+  prepared(db, "DELETE FROM import_raw WHERE dive_id = ?").run(diveId)
+  const raw = prepared(
     db,
-    "INSERT INTO import_raw (dive_id, fragment) VALUES (?, ?) ON CONFLICT (dive_id) DO UPDATE SET fragment = excluded.fragment"
-  ).run(diveId, dive.fragment)
+    "INSERT INTO import_raw (dive_id, part, offset_seconds, fragment) VALUES (?, ?, ?, ?)"
+  )
+  const parts = [{ offset: 0, fragment: dive.fragment }, ...(dive.joined ?? [])]
+  parts.forEach((part, i) => raw.run(diveId, i, part.offset, part.fragment))
   return differing.size > 0
 }
 
@@ -430,7 +438,8 @@ export function applyChunk(db: Db, chunk: Chunk, at: Date) {
       !!chunk.gasCompared,
       new Set(chunk.adopt)
     )
-    print.run(entry.fingerprint, entry.diveId, paired ? "paired" : "added")
+    for (const print_ of [entry, ...(entry.joined ?? [])])
+      print.run(print_.fingerprint, entry.diveId, paired ? "paired" : "added")
     if (paired) summary.paired++
     else if (entry.kind === "included") summary.included++
     else summary.added++
@@ -622,13 +631,20 @@ export function applyImport(
       .filter(({ computerDive }) => !done(computerDive))
       .map(({ computerDive, diveId }) => [computerDive, diveId])
   )
+  // A hand dive paired with several computer dives takes them as the parts
+  // of a dive the watch split, in the order they started.
+  const partsOf = new Map<string, ReadDive[]>()
+  for (const [ref, diveId] of pairs)
+    partsOf.set(diveId, [...(partsOf.get(diveId) ?? []), reads.get(ref)!])
+  for (const parts of partsOf.values())
+    parts.sort((a, b) => a.startTime.localeCompare(b.startTime))
   // A dive paired by hand from another day was never read by the preview.
   const pairable = prepared(
     db,
     `SELECT 1 FROM dives WHERE id = ? AND deleted_at IS NULL
        AND id NOT IN (SELECT dive_id FROM fingerprints WHERE dive_id IS NOT NULL)`
   )
-  for (const diveId of pairs.values())
+  for (const diveId of partsOf.keys())
     if (!pairable.get(diveId))
       throw new Rejected(
         "A dive paired by hand was deleted or has a computer dive",
@@ -657,7 +673,23 @@ export function applyImport(
     const read = reads.get(dive.ref)!
     const print = fingerprint(read)
     const diveId = pairs.get(dive.ref)
-    if (diveId) {
+    const parts = diveId && partsOf.get(diveId)!
+    if (parts && parts.length > 1) {
+      // Written once, at the part that starts first.
+      if (parts[0] !== read) continue
+      const { read: whole, joined } = joinReads(parts)
+      actions.push({
+        kind: "paired",
+        ref: dive.ref,
+        fingerprint: print,
+        diveId: diveId!,
+        dive: { ...imported(whole, dive.startTime, true), joined },
+        joined: parts.slice(1).map((part) => ({
+          ref: part.ref,
+          fingerprint: fingerprint(part),
+        })),
+      })
+    } else if (diveId) {
       actions.push({
         kind: "paired",
         ref: dive.ref,
@@ -734,7 +766,14 @@ export function applyImport(
         if (chunk.last) {
           prepared(db, "DELETE FROM import_previews WHERE id = ?").run(id)
         } else {
-          const refs = new Set(chunkDives.map((entry) => entry.ref))
+          const refs = new Set(
+            chunkDives.flatMap((entry) => [
+              entry.ref,
+              ...(("joined" in entry && entry.joined) || []).map(
+                (part) => part.ref
+              ),
+            ])
+          )
           const paired = new Set(
             chunkDives.flatMap((entry) =>
               entry.kind === "paired" ? [entry.diveId] : []
