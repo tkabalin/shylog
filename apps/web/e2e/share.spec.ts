@@ -31,11 +31,15 @@ test("shares fixture dive 63 as an image, personal details left out", async ({
   await expect(copy.getByText("Dive 33")).toHaveCount(0)
   await expect(copy.getByText("Cylinder and gas")).toHaveCount(0)
   await expect(copy.getByText("Max PO₂")).toHaveCount(0)
+  // The Dive section's type and tags go with the trip and weight.
+  const diveSection = copy.locator("h2", { hasText: /^Dive$/ })
+  await expect(diveSection).toHaveCount(0)
   await expect(copy.getByText("Profile", { exact: true })).toHaveCount(0)
 
   await sheet.getByLabel("Leave out personal details").uncheck()
   await sheet.getByLabel("Leave out the profile").uncheck()
   await expect(copy.getByText("Cylinder and gas")).toBeVisible()
+  await expect(diveSection).toBeVisible()
   await expect(copy.getByText("Profile", { exact: true })).toBeVisible()
   await expect(copy.getByText("Dive 33")).toHaveCount(0)
 

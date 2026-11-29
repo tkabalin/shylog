@@ -838,38 +838,42 @@ function DiveSummary({
         </Card>
       </Section>
 
-      <RowsSection
-        title="Dive"
-        rows={[
-          { term: "Type", value: label(diveTypes, dive.diveType) },
-          ...(dive.diveType === "training"
-            ? [
-                { term: "Training agency", value: dive.trainingAgency },
-                { term: "Course", value: dive.trainingCourse },
-              ]
-            : []),
-          {
-            term: "Trip",
-            value: mine(dive.tripId ? log.trips.get(dive.tripId)?.name : null),
-          },
-          {
-            term: "Tags",
-            value: links?.tags.length ? (
-              <span className="flex flex-wrap justify-end gap-1.5">
-                {links.tags.map((tag) => (
-                  <Badge key={tag} variant="secondary">
-                    {tags[tag as Tag]?.label ?? tag}
-                  </Badge>
-                ))}
-              </span>
-            ) : null,
-          },
-          {
-            term: "Weight",
-            value: mine(dive.weight != null ? `${dive.weight} kg` : null),
-          },
-        ]}
-      />
+      {/* Whole, as its type, course and tags say what the diver is about
+          as much as the trip and weight do. */}
+      {!personal && (
+        <RowsSection
+          title="Dive"
+          rows={[
+            { term: "Type", value: label(diveTypes, dive.diveType) },
+            ...(dive.diveType === "training"
+              ? [
+                  { term: "Training agency", value: dive.trainingAgency },
+                  { term: "Course", value: dive.trainingCourse },
+                ]
+              : []),
+            {
+              term: "Trip",
+              value: dive.tripId ? log.trips.get(dive.tripId)?.name : null,
+            },
+            {
+              term: "Tags",
+              value: links?.tags.length ? (
+                <span className="flex flex-wrap justify-end gap-1.5">
+                  {links.tags.map((tag) => (
+                    <Badge key={tag} variant="secondary">
+                      {tags[tag as Tag]?.label ?? tag}
+                    </Badge>
+                  ))}
+                </span>
+              ) : null,
+            },
+            {
+              term: "Weight",
+              value: dive.weight != null ? `${dive.weight} kg` : null,
+            },
+          ]}
+        />
+      )}
 
       {!personal && (
         <RowsSection
