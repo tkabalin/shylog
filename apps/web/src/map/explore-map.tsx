@@ -452,7 +452,14 @@ function useNumberOnly(phone: boolean) {
       // ml-auto takes up, against the word, with a pixel or two over.
       const room = button.offsetLeft - before.offsetLeft - before.offsetWidth
       const needs = word.scrollWidth - word.offsetWidth
-      const overflows = box.scrollWidth > box.clientWidth
+      // Clear keeps its room while it fades out (inert as it goes), so
+      // counting it folded the word for a moment as filters were cleared.
+      const gap = parseFloat(getComputedStyle(box).columnGap) || 0
+      let leaving = 0
+      for (const child of box.children)
+        if (child.hasAttribute("inert") && child instanceof HTMLElement)
+          leaving += child.offsetWidth && child.offsetWidth + gap
+      const overflows = box.scrollWidth - leaving > box.clientWidth
       setNumberOnly((folded) => (folded ? room - 6 < needs + 2 : overflows))
     }
     // Each pill, Clear's too as it comes, so a label's change refits.
