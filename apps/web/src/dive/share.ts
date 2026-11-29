@@ -23,15 +23,16 @@ export async function drawn(node: HTMLElement, profile: boolean) {
 // One at a time, as each sets and clears the attribute on <html>.
 let queue: Promise<unknown> = Promise.resolve()
 
-// The node as a PNG at the screen's density. index.css swaps the cards'
-// ring for an outline under data-capturing, which WebKit draws whole.
+// The node as a PNG at a phone's density whatever the screen, so every
+// image is as sharp. index.css swaps the cards' ring for an outline under
+// data-capturing, which WebKit draws whole.
 export function capture(node: HTMLElement, name: string): Promise<File> {
   const run = queue.then(async () => {
     const root = document.documentElement
     root.dataset.capturing = ""
     try {
       const blob = await domToBlob(node, {
-        scale: devicePixelRatio,
+        scale: 3,
         backgroundColor: getComputedStyle(document.body).backgroundColor,
         type: "image/png",
       })
