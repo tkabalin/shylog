@@ -4,6 +4,7 @@ import {
   IconCloudUpload,
 } from "@tabler/icons-react"
 import { cn } from "cn"
+import { useEffect, useState } from "react"
 
 import type { Dive } from "@/data/db"
 import { useSyncStatus, type SyncState } from "@/data/sync-status"
@@ -17,6 +18,26 @@ const when: Record<SyncState, string> = {
   stuck: "The server couldn’t save it. It tries again soon",
   refused: "Syncing now",
   paused: "Waits until Shylog is updated",
+}
+
+// Long enough for an upload on Wi-Fi or good data to land unseen, so the
+// strip doesn't flash in and fold straight away.
+const graceMs = 1000
+
+// Whether a draft's strip shows: at once when it won't upload soon (offline,
+// a fault, refused), else only once the upload outlasts the grace period.
+// Once shown it stays until the dive uploads, rather than folding and back.
+export function useUnsyncedShown(dive: Dive) {
+  const { state } = useSyncStatus()
+  const waiting = dive.rejected != null || when[state] !== when.syncing
+  const [late, setLate] = useState(waiting)
+  if (waiting && !late) setLate(true)
+  useEffect(() => {
+    if (late) return
+    const timer = setTimeout(() => setLate(true), graceMs)
+    return () => clearTimeout(timer)
+  }, [late])
+  return !!dive.draft && late
 }
 
 // DiveDetailHifi's unsynced strip: a draft is saved on this phone until it
