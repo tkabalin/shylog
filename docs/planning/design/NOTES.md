@@ -105,6 +105,7 @@ These were settled while planning the build (see the decisions in `docs/planning
 - The app icon's shyshark sits in full colour at the right of the Log's count, scrolling away with it. The Log with no dives has no header, so it shows the shark larger in place of `LogHifi2`'s notebook in a tinted circle.
 - The Import done screen lists the dives that differ from the computer, each linking to its detail. The board links the row to one dive.
 - The Compare table on Change pairing also shows average depth.
+- A dive's surface interval sets its "h" in the muted unit size, as "min" is: "2 h 10 min". `DiveDetailHifi` sets the "h" at the figure's size, the one unit on the page that wasn't muted.
 - The upload's row shows an indeterminate "Reading your export" state. The board's "48 of 72 dives" progress bar implies streaming that the server does not do.
 - The import summary counts included freedives separately when there are any. The review board folds them into "new".
 - Dives under five minutes are left out and listed with the freedives, which the boards don't draw.

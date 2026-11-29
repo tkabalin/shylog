@@ -772,11 +772,10 @@ function DiveSummary({
             />
             <Figure
               term="Surface interval"
-              // "2 h 10" with "min" in the unit's smaller size, as on the board.
               value={
                 dive.surfaceInterval === "none"
                   ? null
-                  : interval(dive.surfaceInterval).replace(/ min$/, "")
+                  : intervalFigure(dive.surfaceInterval)
               }
               unit="min"
             />
@@ -1030,6 +1029,28 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function FigureUnit({ children }: { children: ReactNode }) {
+  return (
+    <span className="ml-0.5 text-[13px] font-medium tracking-normal text-muted-foreground">
+      {children}
+    </span>
+  )
+}
+
+// "2 h 10" with the "h" muted like every unit, Figure adding the "min".
+// The board set the "h" at the figure's size, the one unit that wasn't.
+function intervalFigure(seconds: number) {
+  const [h, m] = interval(seconds).replace(/ min$/, "").split(" h ")
+  return m == null ? (
+    h
+  ) : (
+    <>
+      {h}
+      <FigureUnit>h</FigureUnit> {m}
+    </>
+  )
+}
+
 // Bars sit on the label's line rather than under it, so a cell with one is
 // no taller than its neighbour. A label with a bar is as wide as the longest
 // one ("CNS at end" and its info), so the bars in a column start together.
@@ -1042,7 +1063,7 @@ function Figure({
   meter,
 }: {
   term: string
-  value: string | null
+  value: ReactNode
   unit?: string
   warn?: boolean
   info?: ReactNode
@@ -1071,11 +1092,7 @@ function Figure({
         )}
       >
         {value ?? none}
-        {value != null && unit && (
-          <span className="ml-0.5 text-[13px] font-medium tracking-normal text-muted-foreground">
-            {unit}
-          </span>
-        )}
+        {value != null && unit && <FigureUnit>{unit}</FigureUnit>}
         {warn && (
           <>
             <IconAlertTriangle
