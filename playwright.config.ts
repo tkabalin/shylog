@@ -45,9 +45,15 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // Retries only sort a flaky test from a broken one: a test that passes on
-  // a retry still fails the run, so it can't merge unseen.
+  // a retry fails the run, so it can't merge unseen. The one exception is a
+  // push to main, merged already, whose CI files an issue for it instead.
   retries: process.env.CI ? 2 : 0,
-  failOnFlakyTests: !!process.env.CI,
+  failOnFlakyTests:
+    !!process.env.CI &&
+    !(
+      process.env.GITHUB_EVENT_NAME === "push" &&
+      process.env.GITHUB_REF === "refs/heads/main"
+    ),
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: origin(stacks[0].web),

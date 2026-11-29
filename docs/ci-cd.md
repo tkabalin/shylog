@@ -50,7 +50,11 @@ Both gates run with `if: always()`. Without it a gate would be skipped whenever 
 
 A browser test that fails one run in five passes a single CI run four times out of five, so it would usually merge green and fail later on someone else's change. Every pull request therefore runs the spec files it adds or changes five more times. `e2e-changes` diffs the pull request's merge commit against its first parent, the base, which needs only two commits of history, and passes the list to `e2e-repeat`. It repeats only the spec files themselves: a changed shared helper would otherwise repeat the whole suite.
 
-This works together with Playwright's settings for CI. A failed test is retried up to twice, but only to tell a flake from a real break: `failOnFlakyTests` fails the run when a test passes only on a retry.
+This works together with Playwright's settings for CI. A failed test is retried up to twice, but only to tell a flake from a real break: `failOnFlakyTests` fails a pull request or the soak when a test passes only on a retry.
+
+## Flakes on main
+
+On a push to `main` a test that passes only on a retry doesn't fail the run. The change has merged already, so a red `main` would only flag a flake on whatever merged next. Each shard writes Playwright's JSON report instead, and the `flakes` job opens an issue for each test that passed on a retry, or comments on the one it already has. It shares the soak's script and issue titles, so a flake that both catch lands on one issue.
 
 ## The nightly soak
 

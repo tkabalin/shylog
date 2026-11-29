@@ -1,11 +1,14 @@
 // Turns a failed nightly soak's Playwright JSON reports into issues: one
 // per failing test, so each flake is fixed and closed on its own, or one
-// for the night when the run itself broke.
-// Usage: node soak-report.mjs <run url> <report.json>...
+// for the night when the run itself broke. With --flaky, main's CI files
+// only the tests that passed on a retry, as its real failures turn it red.
+// Usage: node soak-report.mjs [--flaky] <run url> <report.json>...
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 
-const [run, ...files] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const flakyOnly = args[0] === "--flaky"
+const [run, ...files] = flakyOnly ? args.slice(1) : args
 const repo = process.env.REPO
 
 // More failing tests than this in one night is a server that didn't start
@@ -51,7 +54,9 @@ for (const file of files) {
   for (const suite of report.suites) walk(suite, [suite.title])
 }
 const failing = [...tests].filter(([, counts]) =>
-  [...counts.values()].some((browser) => browser.failed + browser.flaky)
+  [...counts.values()].some((browser) =>
+    flakyOnly ? browser.flaky : browser.failed + browser.flaky
+  )
 )
 
 const line = (counts) =>
@@ -68,8 +73,9 @@ const line = (counts) =>
     .join("; ")
 
 // A shard that timed out or never started leaves no report at all.
-const broke =
-  files.length === 0
+const broke = flakyOnly
+  ? false
+  : files.length === 0
     ? "no shard left a report, so the run stopped before its tests"
     : files.length < shards
       ? `only ${files.length} of ${shards} shards left a report, so one timed out or never started`
@@ -90,8 +96,9 @@ const issues = broke
   : failing.map(([title, counts]) => ({
       // GitHub's limit, cut the same way each night so it matches again.
       title: `Flaky: ${title}`.slice(0, 256),
-      body: `${run}: ${line(counts)}. The run's reports hold the traces.`,
+      body: `${run}${flakyOnly ? " (main's CI)" : ""}: ${line(counts)}. The run's reports hold the traces.`,
     }))
+if (issues.length === 0) process.exit()
 
 const open = JSON.parse(
   gh(
