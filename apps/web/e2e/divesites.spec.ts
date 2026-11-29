@@ -122,9 +122,13 @@ test.describe("the public dive site map @divesites", () => {
     // A site on a shared page, whose id holds a slash, opens from its link.
     const shared = sites.find(({ id }) => id.includes("/"))!
     const link = index.getByRole("link", { name: shared.name, exact: true })
-    await page.goto((await link.getAttribute("href"))!)
+    const href = (await link.getAttribute("href"))!
+    // In a tab of its own: WebKit drops a load the map's router interrupts
+    // by replacing the old page's address, which failed this now and then.
+    const opened = await page.context().newPage()
+    await opened.goto(href)
     await expect(
-      page.getByRole("dialog").getByRole("heading", { name: shared.name })
+      opened.getByRole("dialog").getByRole("heading", { name: shared.name })
     ).toBeVisible()
   })
 
