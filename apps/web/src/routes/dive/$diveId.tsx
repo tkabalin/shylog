@@ -86,7 +86,7 @@ import { MergeSheet, nextToMerge } from "@/dive/merge-sheet"
 import { ShareSheet, type ShareOptions } from "@/dive/share-sheet"
 import { Info } from "@/components/info"
 import { OfflineMark } from "@/components/offline-mark"
-import { UnsyncedBanner } from "@/components/unsynced-banner"
+import { UnsyncedBanner, useUnsyncedShown } from "@/components/unsynced-banner"
 import { useConnected } from "@/data/sync-status"
 import { useBack } from "@/you/bar"
 import { Fold } from "@/components/fold"
@@ -367,6 +367,7 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
   const differing = differences(dive, log.fieldMeta.get(dive.id))
   // Opened before it uploaded: its banner stays to fold away.
   const [wasDraft] = useState(!!dive.draft)
+  const unsyncedShown = useUnsyncedShown(dive)
   const { barRef, title, scrolled, titled } = useBar()
   const desk = useDesk()
   const saved = useLocation({ select: (location) => !!location.state.saved })
@@ -572,8 +573,8 @@ function DiveDetail({ dive, log }: { dive: Dive; log: LogView }) {
                 </Fold>
               ) : wasDraft ? (
                 // Folds away once the dive has uploaded, rather than the page
-                // jumping up by its height under the thumb.
-                <Fold open={!!dive.draft} appear={false} className="-mt-2">
+                // jumping up by its height under the thumb. Opens late, if at all.
+                <Fold open={unsyncedShown} appear={false} className="-mt-2">
                   <UnsyncedBanner dive={dive} />
                 </Fold>
               ) : (
