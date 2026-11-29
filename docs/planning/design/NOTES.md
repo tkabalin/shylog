@@ -85,6 +85,7 @@ The hi-fi wireframes were drawn before some spec rules were settled, and their m
 - `ImportReviewHifi` marks a Paired row that differs with a warning dot. It uses the arrows-diff icon in the warning colour instead, the mark the Done screen gives dives that differ, so the two screens read as one.
 - `PairedHifi` has no way to take the computer's values in bulk. Paired opens with a card of switches, one per value that differs on any pair, each with its dive count (D49).
 - `ImportReviewHifi`, `PairedHifi` and `ChangePairingHifi` list days and dives oldest first. They run newest first, as the Log does, so the order never flips between screens (issue #64).
+- No board has a dive the watch split (D66). On `PairedHifi` a hand dive with two computer dives is one row, its site followed by "· 2 D4i dives joined", opening the first part's pairing. On `ChangePairingHifi` the chosen hand dive says, in muted text under it, which dive it is joined with and how long the diver was at the surface between, and Compare shows the joined figures; the hand dive's own pairing screen marks each part "Part 1 of 2". `DiveDetailHifi` gains a Merge with next dive button in the accent above Delete dive, shown only when the next dive could be the rest of this one, confirming in a sheet shaped like the delete sheet with a filled Merge dives button.
 
 ## Values from the computer
 
