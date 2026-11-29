@@ -22,7 +22,11 @@ test("shares fixture dive 63 as an image, personal details left out", async ({
   await page.getByRole("button", { name: "Share" }).click()
 
   const sheet = page.getByRole("dialog", { name: "Share dive" })
-  await expect(sheet.getByAltText(preview)).toBeVisible({ timeout: 15_000 })
+  // Short enough with personal details and the profile left out to be
+  // one image.
+  await expect(sheet.getByAltText(preview, { exact: true })).toBeVisible({
+    timeout: 15_000,
+  })
   // The copy the image is drawn from: never the number, and by default
   // neither the gas nor the profile. It's aria-hidden, which getByRole
   // skips, so the title is found by its tag.
@@ -46,15 +50,25 @@ test("shares fixture dive 63 as an image, personal details left out", async ({
   await expect(copy.locator("[data-slot=readout]")).toBeHidden()
   await expect(copy.getByText("Dive 33")).toHaveCount(0)
 
+  // With everything in, the page is too tall for one image that WhatsApp
+  // wouldn't shrink, so it's cut in two between sections.
   const share = sheet.getByRole("button", { name: "Share" })
   await expect(share).toBeEnabled({ timeout: 15_000 })
+  await expect(sheet.getByAltText(`${preview}, image 2 of 2`)).toBeVisible()
   await share.click()
   await expect(sheet).toBeHidden()
   const shared = await page.evaluate(
     () => (window as unknown as { shared: { type: string }[] }).shared
   )
   expect(shared).toEqual([
-    expect.objectContaining({ name: "dive-2026-07-22.png", type: "image/png" }),
+    expect.objectContaining({
+      name: "dive-2026-07-22-1.png",
+      type: "image/png",
+    }),
+    expect.objectContaining({
+      name: "dive-2026-07-22-2.png",
+      type: "image/png",
+    }),
   ])
 })
 
