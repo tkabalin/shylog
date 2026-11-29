@@ -198,7 +198,8 @@ export function ShareSheet({
           )}
         </DrawerContent>
       </Drawer>
-      {/* Laid out off screen, never seen or reached, for the image. */}
+      {/* Laid out off screen, never seen or reached, for the image. The
+          crosshair and its readings go, as a picture can't be scrubbed. */}
       {open &&
         createPortal(
           <div
@@ -210,7 +211,7 @@ export function ShareSheet({
             <div
               ref={setCopy}
               data-share-copy=""
-              className="flex flex-col gap-6 bg-background px-4 pt-5 pb-8 [&_[data-slot=popover-trigger]]:hidden"
+              className="flex flex-col gap-6 bg-background px-4 pt-5 pb-8 [&_[data-slot=crosshair]]:hidden [&_[data-slot=lane-reading]]:hidden [&_[data-slot=popover-trigger]]:hidden [&_[data-slot=readout]]:hidden"
             >
               {render(share)}
             </div>
