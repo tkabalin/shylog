@@ -807,36 +807,19 @@ describe("saving a draft", () => {
   const inSheet = (name: string) =>
     button(name, [...document.querySelectorAll("[role=dialog]")].at(-1)!)!
 
-  it("asks before keeping a dive without its depth, duration or time", async () => {
+  it("keeps a dive without its depth, duration or time as a draft", async () => {
     const { onSave, onSaveUnfinished } = show()
     type(document.querySelector("#field-notes"), "Seven-gill cowsharks")
     await act(async () => save().click())
-    expect(document.body.textContent).toContain("Save as a draft?")
-    // What it lacks, in the order the form checks it.
-    expect(document.body.textContent).toContain(
-      "No site, start time, duration or max depth yet."
-    )
-    expect(onSaveUnfinished).not.toHaveBeenCalled()
-    await act(async () => inSheet("Save draft").click())
+    expect(document.querySelector("[role=dialog]")).toBeNull()
     expect(onSaveUnfinished).toHaveBeenCalledOnce()
     expect(onSaveUnfinished.mock.calls[0][0].notes).toBe("Seven-gill cowsharks")
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it("goes back to the form on Keep editing, with what's missing shown", async () => {
-    const { onSaveUnfinished } = show()
-    type(document.querySelector("#field-startPressure"), "200")
-    await act(async () => save().click())
-    expect(document.body.textContent).not.toContain("Choose a site")
-    await act(async () => inSheet("Keep editing").click())
-    expect(onSaveUnfinished).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain("Choose a site")
-  })
-
   it("shows what's missing on a form nothing was typed in", async () => {
     const { onSaveUnfinished } = show()
     await act(async () => save().click())
-    expect(document.body.textContent).not.toContain("Save as a draft?")
     expect(document.body.textContent).toContain("Choose a site")
     expect(onSaveUnfinished).not.toHaveBeenCalled()
   })
@@ -845,18 +828,8 @@ describe("saving a draft", () => {
     const { onSaveUnfinished } = show()
     type(document.querySelector("#field-maxDepth"), "3270")
     await act(async () => save().click())
-    expect(document.body.textContent).not.toContain("Save as a draft?")
     expect(document.body.textContent).toContain("Up to 350 m")
     expect(onSaveUnfinished).not.toHaveBeenCalled()
-  })
-
-  it("saves a draft again without asking", async () => {
-    const saved = { ...blank, surge: "mild" as const }
-    const { onSaveUnfinished } = show({ initial: saved, saved })
-    type(document.querySelector("#field-notes"), "Kelp")
-    await act(async () => save().click())
-    expect(document.body.textContent).not.toContain("Save as a draft?")
-    expect(onSaveUnfinished).toHaveBeenCalledOnce()
   })
 
   it("saves a finished draft as a dive", async () => {
@@ -919,7 +892,6 @@ describe("saving a draft", () => {
     })
     expect(save().textContent).toBe("Save")
     await act(async () => save().click())
-    expect(document.body.textContent).not.toContain("Save as a draft?")
     expect(document.body.textContent).toContain("Choose a site")
     expect(onSaveUnfinished).not.toHaveBeenCalled()
   })

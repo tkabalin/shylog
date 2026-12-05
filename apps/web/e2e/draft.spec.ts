@@ -28,12 +28,6 @@ test("saves a dive without its depth as a draft, then adds it to a logged dive @
   // Only what the computer can give is missing, so Save says what it does.
   await page.getByRole("button", { name: "Save draft", exact: true }).click()
 
-  // The first time, it asks.
-  const ask = page.getByRole("dialog")
-  await still(ask)
-  await expect(ask).toContainText("Save as a draft?")
-  await ask.getByRole("button", { name: "Save draft" }).click()
-
   // Back on the Log, the draft leads it.
   await expect(page).toHaveURL(/\/$/)
   const card = page.getByRole("link", { name: /^Draft/ })

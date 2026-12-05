@@ -241,8 +241,7 @@ export function DiveForm({
   onChange?: (values: FormValues) => void
   // Rejects with a message to show when the save fails.
   onSave: (values: FormValues) => Promise<void>
-  // Keeps a new dive as a draft when only required fields are missing:
-  // asked first, unless it is a draft already.
+  // Keeps a new dive as a draft when only required fields are missing.
   onSaveUnfinished?: (values: FormValues) => Promise<void>
   // Closes the form; onDiscard first drops what was typed.
   onCancel: () => void
@@ -260,8 +259,6 @@ export function DiveForm({
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  // What a draft still lacks, while "Save as a draft?" asks.
-  const [asking, setAsking] = useState<string | null>(null)
   const [offering, setOffering] = useState(false)
   // A synced dive's changes go to the server; a draft's stay on the phone.
   const connected = useConnected()
@@ -648,11 +645,9 @@ export function DiveForm({
   const save = async () => {
     const first = Object.keys(found)[0]
     // Something typed, and only what the dive computer can give missing:
-    // a draft, which asks the first time so a dive whose depth was simply
-    // forgotten doesn't quietly become one.
+    // a draft, as Save already says.
     if (draftable && onSaveUnfinished) {
-      if (saved) await send(onSaveUnfinished)
-      else setAsking(lacking(found))
+      await send(onSaveUnfinished)
       return
     }
     if (first) {
@@ -1558,26 +1553,6 @@ export function DiveForm({
             }}
           />
         )}
-        {onSaveUnfinished && (
-          <DiscardSheet
-            open={asking != null}
-            title="Save as a draft?"
-            note={asking}
-            cta="Save draft"
-            destructive={false}
-            // Back to the form with what's missing marked, as a save that
-            // can't go through shows it.
-            onKeep={() => {
-              setAsking(null)
-              const first = Object.keys(toFields(values).errors)[0]
-              if (first) showFirst(first)
-            }}
-            onDiscard={() => {
-              setAsking(null)
-              void send(onSaveUnfinished)
-            }}
-          />
-        )}
         {desk && (
           <LeaveGuard
             when={() => !leaving.current && edited()}
@@ -1871,25 +1846,6 @@ function SurfaceInterval({
       />
     </Field>
   )
-}
-
-// What "Save as a draft?" says is missing, in the order it was checked.
-const lacks: Partial<Record<FieldName, string>> = {
-  siteId: "site",
-  time: "start time",
-  duration: "duration",
-  maxDepth: "max depth",
-  oxygen: "oxygen percentage",
-}
-function lacking(errors: Partial<Record<FieldName, string>>) {
-  const names = Object.keys(errors).flatMap(
-    (name) => lacks[name as FieldName] ?? []
-  )
-  const list =
-    names.length > 1
-      ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
-      : names[0]
-  return `No ${list} yet.`
 }
 
 // Delete draft's question, laid out as Delete dive's (see delete-sheet.tsx),
