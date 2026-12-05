@@ -4,7 +4,13 @@ import { Dexie } from "dexie"
 import { emptyValues } from "@/dive/form/values"
 
 import { QueueDb, type NewEntity } from "./drafts"
-import { deleteUnfinished, readUnfinished, saveUnfinished } from "./unfinished"
+import { readForm } from "./autosave"
+import {
+  deleteUnfinished,
+  readUnfinished,
+  restoreUnfinished,
+  saveUnfinished,
+} from "./unfinished"
 
 let queue: QueueDb
 beforeEach(() => {
@@ -71,6 +77,24 @@ describe("unfinished dives", () => {
     await saveUnfinished("dive-a", blank, blank, queue)
     await deleteUnfinished("dive-a", queue)
     expect(await readUnfinished("dive-a", queue)).toBeUndefined()
+  })
+
+  it("puts one deleted back as it was, with the form left open on it", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-12-06T10:00:00Z"),
+      toFake: ["Date"],
+    })
+    await saveUnfinished("dive-a", { ...blank, notes: "Kelp" }, blank, queue)
+    const was = (await deleteUnfinished("dive-a", queue))!
+    vi.setSystemTime(new Date("2026-12-06T18:00:00Z"))
+    await restoreUnfinished(was, { typed: "Kelp forest" }, queue)
+
+    expect(await readUnfinished("dive-a", queue)).toMatchObject({
+      createdAt: "2026-12-06T10:00:00.000Z",
+      updatedAt: "2026-12-06T10:00:00.000Z",
+      values: { notes: "Kelp" },
+    })
+    expect(await readForm("dive-a", queue)).toEqual({ typed: "Kelp forest" })
   })
 })
 

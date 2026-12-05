@@ -157,15 +157,21 @@ function LogPage() {
   const draftCards = !filtered && drafts.length > 0 && (
     <div
       className={cn(
-        "flex flex-col gap-2 px-4 pt-3 md:mx-auto md:w-full md:max-w-3xl",
+        "flex flex-col px-4 md:mx-auto md:w-full md:max-w-3xl",
         // With no dives there is no header to keep them clear of the
         // status bar.
-        !log.dives.length && "pt-[calc(0.75rem+env(safe-area-inset-top))]"
+        !log.dives.length && "pt-[env(safe-area-inset-top)]"
       )}
     >
       <h2 className="sr-only">Drafts</h2>
-      {drafts.map((draft) => (
-        <UnfinishedCard key={draft.id} draft={draft} log={log} />
+      {drafts.map((draft, i) => (
+        // The spacing is each card's own, so a deleted one closes it up.
+        <UnfinishedCard
+          key={draft.id}
+          draft={draft}
+          log={log}
+          className={i ? "mt-2" : "mt-3"}
+        />
       ))}
     </div>
   )

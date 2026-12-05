@@ -78,12 +78,31 @@ export async function readUnfinished(id: string, db = defaultQueue) {
 }
 
 // Not inside a transaction: the Log's list is read again once it's gone.
+// Returns it as stored, for an Undo to put back.
 export async function deleteUnfinished(id: string, db = defaultQueue) {
   const was = await db.unfinished.get(id)
   await db.unfinished.delete(id)
+  if (db === defaultQueue) {
+    await refreshUnfinished()
+    if ((was?.values as FormValues | undefined)?.created.length) await loadLog()
+  }
+  return was
+}
+
+// A draft deleted from the Log back as it was, with the form left open on
+// it, as the Undo after a swipe.
+export async function restoreUnfinished(
+  row: UnfinishedRow,
+  form: unknown,
+  db = defaultQueue
+) {
+  await db.transaction("rw", db.unfinished, db.forms, async () => {
+    await db.unfinished.put(row)
+    if (form !== undefined) await db.forms.put({ key: row.id, values: form })
+  })
   if (db !== defaultQueue) return
   await refreshUnfinished()
-  if ((was?.values as FormValues | undefined)?.created.length) await loadLog()
+  if ((row.values as FormValues).created.length) await loadLog()
 }
 
 // Newest first, as the Log lists dives. Watched from the first screen that
