@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { listDrafts, queue, readDraft, saveDraft } from "@/data/drafts"
 import { saveEdit } from "@/data/edits"
+import { readUnfinished, saveUnfinished } from "@/data/unfinished"
 import { draftChanged } from "@/data/upload"
 
 import { saveDraftEdit, saveNewDive, saveSyncedEdit } from "./save"
@@ -102,6 +103,42 @@ describe("saveNewDive", () => {
   it("leaves out a new entity the form no longer uses", async () => {
     await saveNewDive("dive-new", values({ buddies: [], created: [sam] }))
     expect(await kept("dive-new")).toEqual([])
+  })
+
+  it("takes the place of the dive saved as a draft, in one go", async () => {
+    await saveUnfinished("dive-new", values({ maxDepth: "" }), values())
+    await saveNewDive("dive-new", values())
+    expect(await readUnfinished("dive-new")).toBeUndefined()
+    expect(await readDraft("dive-new")).toBeDefined()
+  })
+
+  it("keeps the dive saved as a draft when the dive can't be saved", async () => {
+    await saveUnfinished("dive-new", values({ maxDepth: "" }), values())
+    await expect(
+      saveNewDive("dive-new", values({ maxDepth: "999" }))
+    ).rejects.toThrow()
+    expect(await readUnfinished("dive-new")).toBeDefined()
+    expect(await readDraft("dive-new")).toBeUndefined()
+  })
+
+  it("leaves no dive behind when the draft it replaces can't be removed", async () => {
+    await saveUnfinished("dive-new", values({ maxDepth: "" }), values())
+    vi.spyOn(queue.unfinished, "delete").mockRejectedValueOnce(
+      new Error("Disk full")
+    )
+    await expect(saveNewDive("dive-new", values())).rejects.toThrow("Disk full")
+    expect(await readDraft("dive-new")).toBeUndefined()
+    expect(await readUnfinished("dive-new")).toBeDefined()
+  })
+
+  it("carries a new person another dive saved as a draft made", async () => {
+    await saveUnfinished(
+      "dive-other",
+      values({ maxDepth: "", buddies: ["person-new"], created: [sam] }),
+      values()
+    )
+    await saveNewDive("dive-new", values({ buddies: ["person-new"] }))
+    expect(await kept("dive-new")).toEqual(["person-new"])
   })
 
   it("rewrites the draft a closed visit already saved", async () => {
