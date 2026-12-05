@@ -26,8 +26,12 @@ overrides:
   # GHSA-g3hv-75wg-m249 (a glob pattern that grows quadratically) is fixed
   # only in 11. ESLint, typescript-eslint and ts-morph still ask for 10 but
   # use only Minimatch and minimatch(), which 11 keeps. Drop it once they move.
-  "minimatch@10": ^11.0.1
+  "minimatch@10": ^11.0.8
   # glob 11 reads minimatch 10's internals, so with minimatch 11 forced above
   # it matches nothing and workbox-build precaches no files. glob 14 is the
   # same globSync API built on minimatch 11. Drop it once workbox moves.
-  "workbox-build>glob": ^14.0.4
+  "workbox-build>glob": ^14.0.6
+  # GHSA-37g9-w4hg-h9qr (unbounded pong replies) is fixed in ws 8.23, but
+  # wrangler's miniflare pins 8.21 until wrangler 4.171, still too new for
+  # minimumReleaseAge. Drop it once wrangler is bumped past that.
+  "miniflare>ws": ^8.23.0
