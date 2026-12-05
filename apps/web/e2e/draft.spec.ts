@@ -50,7 +50,8 @@ test("saves a dive without its depth as a draft, then adds it to a logged dive @
   await expect(page).toHaveURL(new RegExp(`/dive/${target}/edit\\?draft=`))
   await expect(page.getByLabel("General")).toHaveValue(notes)
   await expect(page.locator("#field-startPressure")).toHaveValue("200")
-  await expect(page.getByLabel("Max depth")).not.toHaveValue("")
+  // By id: the closing sheet's depth icons are labelled Max depth too.
+  await expect(page.locator("#field-maxDepth")).not.toHaveValue("")
 
   await page.getByRole("button", { name: "Save", exact: true }).click()
   // Saving shows the dive with what the draft held, one back from the Log,
