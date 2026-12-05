@@ -80,6 +80,14 @@ import {
 import { SiteSheet, type SiteRow } from "@/components/pickers/site-sheet"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer"
 import { DeleteSheet } from "@/dive/delete-sheet"
 import { OfflineMark } from "@/components/offline-mark"
 import { useConnected } from "@/data/sync-status"
@@ -130,6 +138,7 @@ import {
   copyFromDive,
   differences,
   intervalParts,
+  onlyMissing,
   toFields,
   type FieldName,
   type FormValues,
@@ -198,11 +207,17 @@ export function DiveForm({
   original,
   blank,
   dive,
+  saved,
+  lead,
+  offline = false,
+  instead,
   onChange,
   onSave,
+  onSaveUnfinished,
   onCancel,
   onDiscard,
   onDeleted,
+  onDeleteUnfinished,
 }: {
   title: string
   log: LogView
@@ -212,15 +227,31 @@ export function DiveForm({
   // A new dive's untouched form, so Cancel knows whether anything was typed.
   blank?: FormValues
   dive?: Dive
+  // A draft's saved values (see data/unfinished.ts), which Cancel compares
+  // with, as `blank` is still the form it first opened as.
+  saved?: FormValues
+  // A row above the form's first section.
+  lead?: ReactNode
+  // Something in `lead` needs the server and is disabled, which the bar's
+  // offline mark owns up to, as it does for a held edit.
+  offline?: boolean
+  // A dive to add a finished draft to rather than log it again, asked about
+  // when the draft is saved as a dive.
+  instead?: { title: string; note: string; cta: string; onPick: () => void }
   onChange?: (values: FormValues) => void
   // Rejects with a message to show when the save fails.
   onSave: (values: FormValues) => Promise<void>
+  // Keeps a new dive as a draft when only required fields are missing:
+  // asked first, unless it is a draft already.
+  onSaveUnfinished?: (values: FormValues) => Promise<void>
   // Closes the form; onDiscard first drops what was typed.
   onCancel: () => void
   onDiscard?: () => void
   // An existing dive's Delete dive, as EditDiveHifi ends; called once it's
   // deleted.
   onDeleted?: () => void
+  // A draft's Delete draft, in the same place, asked first.
+  onDeleteUnfinished?: () => Promise<void>
 }) {
   const [values, setValues] = useState(initial)
   const [showErrors, setShowErrors] = useState(false)
@@ -229,6 +260,9 @@ export function DiveForm({
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // What a draft still lacks, while "Save as a draft?" asks.
+  const [asking, setAsking] = useState<string | null>(null)
+  const [offering, setOffering] = useState(false)
   // A synced dive's changes go to the server; a draft's stay on the phone.
   const connected = useConnected()
   const held = !!dive && !dive.draft && !connected
@@ -245,6 +279,13 @@ export function DiveForm({
   // stray tap shouldn't throw a dive away.
   const typed = () =>
     JSON.stringify(values) !== JSON.stringify(original ?? blank ?? initial)
+  // Changed since this visit's last save, which a draft has had.
+  const edited = () =>
+    saved ? JSON.stringify(values) !== JSON.stringify(saved) : typed()
+  // What stops a save now, and whether it would keep a draft instead, which
+  // Save says before it's tapped.
+  const found = useMemo(() => toFields(values).errors, [values])
+  const draftable = !!onSaveUnfinished && typed() && onlyMissing(found)
   // Set as Save or Cancel closes the form, so LeaveGuard lets them go.
   const leaving = useRef(false)
   const close = () => {
@@ -255,12 +296,14 @@ export function DiveForm({
   // A move elsewhere LeaveGuard held, waiting on the same question.
   const [leave, setLeave] = useState<Leave | null>(null)
   const cancel = () => {
-    if (typed()) setConfirming(true)
+    if (edited()) setConfirming(true)
     else close()
   }
   const discardNote = dive
     ? "Your changes to this dive will be lost."
-    : "This dive hasn't been saved."
+    : saved
+      ? "Your changes to this draft will be lost."
+      : "This dive hasn't been saved."
   const discard = () => {
     setConfirming(false)
     if (leave) {
@@ -319,7 +362,7 @@ export function DiveForm({
     (value: FormValues[K]) =>
       update({ [name]: value } as Partial<FormValues>)
 
-  const errors = showErrors ? toFields(values).errors : {}
+  const errors = showErrors ? found : {}
   const meta = dive ? log.fieldMeta.get(dive.id) : undefined
   const computer = computerName(dive?.computerModel ?? null)
   const open = (dive ? differences(dive, meta) : []).filter(
@@ -582,26 +625,13 @@ export function DiveForm({
     <ErrorLine id={`error-${name}`} message={errors[name]} inBlock={inBlock} />
   )
 
-  const save = async () => {
-    const found = toFields(values).errors
-    const first = Object.keys(found)[0]
-    if (first) {
-      setShowErrors(true)
-      // The fields are what's wrong now, not the last attempt's connection.
-      setFailure(null)
-      // After the error lines render, so the field lands in view with its note.
-      requestAnimationFrame(() =>
-        document
-          .getElementById(`field-${first}`)
-          ?.scrollIntoView({ block: "center", behavior: scrolling() })
-      )
-      return
-    }
+  // Saves with `onSave`, or as a draft with `onSaveUnfinished`.
+  const send = async (persist: (values: FormValues) => Promise<void>) => {
     setSaving(true)
     setFailure(null)
     leaving.current = true
     try {
-      await onSave(values)
+      await persist(values)
     } catch (caught) {
       leaving.current = false
       setFailure(caught instanceof Error ? caught.message : String(caught))
@@ -613,6 +643,38 @@ export function DiveForm({
           ?.scrollIntoView({ block: "nearest", behavior: scrolling() })
       )
     }
+  }
+
+  const save = async () => {
+    const first = Object.keys(found)[0]
+    // Something typed, and only what the dive computer can give missing:
+    // a draft, which asks the first time so a dive whose depth was simply
+    // forgotten doesn't quietly become one.
+    if (draftable && onSaveUnfinished) {
+      if (saved) await send(onSaveUnfinished)
+      else setAsking(lacking(found))
+      return
+    }
+    if (first) {
+      showFirst(first)
+      return
+    }
+    if (instead) {
+      setOffering(true)
+      return
+    }
+    await send(onSave)
+  }
+  const showFirst = (first: string) => {
+    setShowErrors(true)
+    // The fields are what's wrong now, not the last attempt's connection.
+    setFailure(null)
+    // After the error lines render, so the field lands in view with its note.
+    requestAnimationFrame(() =>
+      document
+        .getElementById(`field-${first}`)
+        ?.scrollIntoView({ block: "center", behavior: scrolling() })
+    )
   }
 
   const numberRow = ({
@@ -673,12 +735,12 @@ export function DiveForm({
                 {title}
               </h1>
               <div className="mr-4 flex items-center gap-2 justify-self-end">
-                <OfflineMark show={held} className="mr-1" />
+                <OfflineMark show={held || offline} className="mr-1" />
                 <Button variant="outline" onClick={cancel}>
                   Cancel
                 </Button>
                 <Button onClick={() => void save()} disabled={saving || held}>
-                  {saving ? "Saving…" : "Save"}
+                  {saving ? "Saving…" : draftable ? "Save draft" : "Save"}
                 </Button>
               </div>
             </>
@@ -695,14 +757,14 @@ export function DiveForm({
                 {title}
               </h1>
               <span className="flex items-center justify-self-end">
-                <OfflineMark show={held} className="mx-1" />
+                <OfflineMark show={held || offline} className="mx-1" />
                 <button
                   type="button"
                   onClick={() => void save()}
                   disabled={saving || held}
                   className="inline-flex h-11 items-center px-2 text-base font-semibold text-primary transition-opacity duration-150 select-none [-webkit-touch-callout:none] active:opacity-50 active:duration-0 enabled:hover:opacity-70 disabled:text-muted-foreground/60"
                 >
-                  {saving ? "Saving…" : "Save"}
+                  {saving ? "Saving…" : draftable ? "Save draft" : "Save"}
                 </button>
               </span>
             </>
@@ -737,6 +799,7 @@ export function DiveForm({
             </Alert>
           )}
 
+          {lead}
           {!dive && latest && (
             <Card className="py-0">
               <button
@@ -1454,6 +1517,16 @@ export function DiveForm({
               Delete dive
             </button>
           )}
+          {onDeleteUnfinished && (
+            <button
+              type="button"
+              onClick={() => setDeleting(true)}
+              className="inline-flex h-11 items-center gap-1.5 self-center px-4 text-[15px] font-medium text-destructive transition-opacity duration-150 select-none hover:opacity-70 active:opacity-50 active:duration-0"
+            >
+              <IconTrash aria-hidden className="size-[1.15em]" />
+              Delete draft
+            </button>
+          )}
         </form>
         {dive && onDeleted && (
           <DeleteSheet
@@ -1469,18 +1542,90 @@ export function DiveForm({
           />
         )}
 
+        {onDeleteUnfinished && (
+          <DeleteDraftSheet
+            open={deleting}
+            onOpenChange={setDeleting}
+            onDelete={async () => {
+              leaving.current = true
+              try {
+                await onDeleteUnfinished()
+              } catch (caught) {
+                // Still open, so LeaveGuard guards it again.
+                leaving.current = false
+                throw caught
+              }
+            }}
+          />
+        )}
+        {onSaveUnfinished && (
+          <DiscardSheet
+            open={asking != null}
+            title="Save as a draft?"
+            note={asking}
+            cta="Save draft"
+            destructive={false}
+            // Back to the form with what's missing marked, as a save that
+            // can't go through shows it.
+            onKeep={() => {
+              setAsking(null)
+              const first = Object.keys(toFields(values).errors)[0]
+              if (first) showFirst(first)
+            }}
+            onDiscard={() => {
+              setAsking(null)
+              void send(onSaveUnfinished)
+            }}
+          />
+        )}
         {desk && (
           <LeaveGuard
-            when={() => !leaving.current && typed()}
+            when={() => !leaving.current && edited()}
             onBlock={setLeave}
           />
         )}
         <DiscardSheet
           open={confirming || leave != null}
           note={discardNote}
+          // Kept as a draft rather than thrown away, from Cancel; a move
+          // elsewhere has somewhere to go, which saving would leave.
+          also={
+            draftable && !leave
+              ? {
+                  label: "Save draft",
+                  onClick: () => {
+                    setConfirming(false)
+                    if (onSaveUnfinished) void send(onSaveUnfinished)
+                  },
+                }
+              : undefined
+          }
           onKeep={keep}
           onDiscard={discard}
         />
+        {instead && (
+          <DiscardSheet
+            open={offering}
+            title={instead.title}
+            note={instead.note}
+            cta={instead.cta}
+            destructive={false}
+            // Adding is an edit to a synced dive, which needs the server.
+            disabled={!connected}
+            also={{
+              label: "Save as a new dive",
+              onClick: () => {
+                setOffering(false)
+                void send(onSave)
+              },
+            }}
+            onKeep={() => setOffering(false)}
+            onDiscard={() => {
+              setOffering(false)
+              instead.onPick()
+            }}
+          />
+        )}
         <SiteSheet
           open={sheet === "site"}
           onOpenChange={(next) => setSheet(next ? "site" : null)}
@@ -1725,5 +1870,117 @@ function SurfaceInterval({
         }
       />
     </Field>
+  )
+}
+
+// What "Save as a draft?" says is missing, in the order it was checked.
+const lacks: Partial<Record<FieldName, string>> = {
+  siteId: "site",
+  time: "start time",
+  duration: "duration",
+  maxDepth: "max depth",
+  oxygen: "oxygen percentage",
+}
+function lacking(errors: Partial<Record<FieldName, string>>) {
+  const names = Object.keys(errors).flatMap(
+    (name) => lacks[name as FieldName] ?? []
+  )
+  const list =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
+      : names[0]
+  return `No ${list} yet.`
+}
+
+// Delete draft's question, laid out as Delete dive's (see delete-sheet.tsx),
+// open until the form leaves, or saying why the draft is still there.
+function DeleteDraftSheet({
+  open,
+  onOpenChange,
+  onDelete,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onDelete: () => Promise<void>
+}) {
+  const desk = useDesk()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const title = "Delete this draft?"
+  const body = "It’s only on this device, so it can’t be brought back."
+  const cta = error ? "Try again" : "Delete draft"
+  const change = (next: boolean) => {
+    if (busy) return
+    if (!next) setError(undefined)
+    onOpenChange(next)
+  }
+  const confirm = async () => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await onDelete()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const errorLine = error && (
+    <p
+      role="alert"
+      className="text-center text-[13px] text-destructive desk:text-left"
+    >
+      {error}
+    </p>
+  )
+  return (
+    <Drawer showSwipeHandle open={open} onOpenChange={change}>
+      {desk ? (
+        <DrawerContent role="alertdialog">
+          <DrawerHeader>
+            <DrawerTitle>{title}</DrawerTitle>
+            <DrawerDescription>{body}</DrawerDescription>
+            {errorLine}
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="outline" onClick={() => change(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {cta}
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      ) : (
+        <DrawerContent role="alertdialog">
+          <DrawerHeader className="pb-4">
+            <DrawerTitle>{title}</DrawerTitle>
+            <DrawerDescription>{body}</DrawerDescription>
+          </DrawerHeader>
+          <div className="flex flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {errorLine}
+            <Button
+              variant="destructive"
+              className="h-12 rounded-[14px] bg-destructive text-base font-semibold text-white hover:bg-destructive/90 dark:bg-red-600 dark:hover:bg-red-600/90"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {cta}
+            </Button>
+            <Button
+              variant="ghost"
+              className="h-12 rounded-[14px] text-base font-semibold text-primary"
+              onClick={() => change(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </DrawerContent>
+      )}
+    </Drawer>
   )
 }

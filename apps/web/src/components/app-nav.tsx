@@ -140,7 +140,11 @@ export function useOnForm() {
   const step = useImportStep()
   return (
     step ||
-    !!(match({ to: "/dive/new" }) || match({ to: "/dive/$diveId/edit" }))
+    !!(
+      match({ to: "/dive/new" }) ||
+      match({ to: "/dive/draft/$draftId" }) ||
+      match({ to: "/dive/$diveId/edit" })
+    )
   )
 }
 

@@ -781,3 +781,176 @@ describe("Cancel", () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("saving a draft", () => {
+  const log = testLog()
+  const blank = newDiveValues(log.settings, "2026-12-06")
+  const show = (props: Partial<Parameters<typeof DiveForm>[0]> = {}) => {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const onSaveUnfinished = vi.fn().mockResolvedValue(undefined)
+    render(
+      <DiveForm
+        title="New dive"
+        log={log}
+        initial={blank}
+        blank={blank}
+        onSave={onSave}
+        onSaveUnfinished={onSaveUnfinished}
+        onCancel={vi.fn()}
+        {...props}
+      />
+    )
+    return { onSave, onSaveUnfinished }
+  }
+  // The bar's Save, which says when it keeps a draft, and a sheet's buttons.
+  const save = () => button(/^Save/, document.querySelector("header")!)!
+  const inSheet = (name: string) =>
+    button(name, [...document.querySelectorAll("[role=dialog]")].at(-1)!)!
+
+  it("asks before keeping a dive without its depth, duration or time", async () => {
+    const { onSave, onSaveUnfinished } = show()
+    type(document.querySelector("#field-notes"), "Seven-gill cowsharks")
+    await act(async () => save().click())
+    expect(document.body.textContent).toContain("Save as a draft?")
+    // What it lacks, in the order the form checks it.
+    expect(document.body.textContent).toContain(
+      "No site, start time, duration or max depth yet."
+    )
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+    await act(async () => inSheet("Save draft").click())
+    expect(onSaveUnfinished).toHaveBeenCalledOnce()
+    expect(onSaveUnfinished.mock.calls[0][0].notes).toBe("Seven-gill cowsharks")
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("goes back to the form on Keep editing, with what's missing shown", async () => {
+    const { onSaveUnfinished } = show()
+    type(document.querySelector("#field-startPressure"), "200")
+    await act(async () => save().click())
+    expect(document.body.textContent).not.toContain("Choose a site")
+    await act(async () => inSheet("Keep editing").click())
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain("Choose a site")
+  })
+
+  it("shows what's missing on a form nothing was typed in", async () => {
+    const { onSaveUnfinished } = show()
+    await act(async () => save().click())
+    expect(document.body.textContent).not.toContain("Save as a draft?")
+    expect(document.body.textContent).toContain("Choose a site")
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+  })
+
+  it("shows a value that can't be saved rather than keeping it", async () => {
+    const { onSaveUnfinished } = show()
+    type(document.querySelector("#field-maxDepth"), "3270")
+    await act(async () => save().click())
+    expect(document.body.textContent).not.toContain("Save as a draft?")
+    expect(document.body.textContent).toContain("Up to 350 m")
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+  })
+
+  it("saves a draft again without asking", async () => {
+    const saved = { ...blank, surge: "mild" as const }
+    const { onSaveUnfinished } = show({ initial: saved, saved })
+    type(document.querySelector("#field-notes"), "Kelp")
+    await act(async () => save().click())
+    expect(document.body.textContent).not.toContain("Save as a draft?")
+    expect(onSaveUnfinished).toHaveBeenCalledOnce()
+  })
+
+  it("saves a finished draft as a dive", async () => {
+    const { onSave, onSaveUnfinished } = show({
+      initial: filled({ date: "2026-12-06" }),
+    })
+    await act(async () => save().click())
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+  })
+
+  it("closes a draft opened and left untouched at once", () => {
+    const saved = { ...blank, surge: "mild" as const }
+    const onCancel = vi.fn()
+    show({ initial: saved, saved, onCancel })
+    click(button("Cancel"))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it("asks before deleting a draft, which only Delete draft does", async () => {
+    const saved = { ...blank, surge: "mild" as const }
+    const onDeleteUnfinished = vi.fn().mockResolvedValue(undefined)
+    show({ initial: saved, saved, onDeleteUnfinished })
+    await act(async () => button("Delete draft")!.click())
+    const sheet = document.querySelector<HTMLElement>("[role=alertdialog]")!
+    expect(sheet.textContent).toContain("Delete this draft?")
+    const cancel = [...sheet.querySelectorAll("button")].find(
+      (each) => each.textContent === "Cancel"
+    )
+    await act(async () => cancel!.click())
+    expect(onDeleteUnfinished).not.toHaveBeenCalled()
+  })
+
+  it("says why a draft that couldn't be deleted is still there", async () => {
+    const saved = { ...blank, surge: "mild" as const }
+    const onDeleteUnfinished = vi
+      .fn()
+      .mockRejectedValue(new Error("Storage is full"))
+    show({ initial: saved, saved, onDeleteUnfinished })
+    await act(async () => button("Delete draft")!.click())
+    const sheet = document.querySelector<HTMLElement>("[role=alertdialog]")!
+    const remove = [...sheet.querySelectorAll("button")].find(
+      (each) => each.textContent === "Delete draft"
+    )
+    await act(async () => remove!.click())
+    expect(sheet.textContent).toContain("Storage is full")
+    expect(sheet.textContent).toContain("Try again")
+  })
+
+  it("says Save draft while it would keep one, and Save once it wouldn't", () => {
+    show()
+    expect(save().textContent).toBe("Save")
+    type(document.querySelector("#field-notes"), "Kelp")
+    expect(save().textContent).toBe("Save draft")
+  })
+
+  it("shows a forgotten site rather than keep a draft for it", async () => {
+    const { onSaveUnfinished } = show({
+      initial: filled({ date: "2026-12-06", siteId: "" }),
+    })
+    expect(save().textContent).toBe("Save")
+    await act(async () => save().click())
+    expect(document.body.textContent).not.toContain("Save as a draft?")
+    expect(document.body.textContent).toContain("Choose a site")
+    expect(onSaveUnfinished).not.toHaveBeenCalled()
+  })
+
+  it("offers to keep a draft from Cancel", async () => {
+    const { onSaveUnfinished } = show()
+    type(document.querySelector("#field-notes"), "Kelp")
+    click(button("Cancel"))
+    await act(async () => inSheet("Save draft").click())
+    expect(onSaveUnfinished).toHaveBeenCalledOnce()
+  })
+
+  it("offers the dive it was written for before logging it again", async () => {
+    const onPick = vi.fn()
+    const instead = {
+      title: "Add to the 11:23 dive?",
+      note: "It came in from your dive computer.",
+      cta: "Add to dive",
+      onPick,
+    }
+    const { onSave } = show({
+      initial: filled({ date: "2026-12-06" }),
+      instead,
+    })
+    await act(async () => save().click())
+    expect(document.body.textContent).toContain("Add to the 11:23 dive?")
+    expect(onSave).not.toHaveBeenCalled()
+    await act(async () => inSheet("Add to dive").click())
+    expect(onPick).toHaveBeenCalledOnce()
+    await act(async () => save().click())
+    await act(async () => inSheet("Save as a new dive").click())
+    expect(onSave).toHaveBeenCalledOnce()
+  })
+})

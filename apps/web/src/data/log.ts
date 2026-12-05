@@ -27,6 +27,7 @@ import {
   listDrafts,
   queue as defaultQueue,
   type Draft,
+  type NewEntity,
   type QueueDb,
 } from "./drafts"
 import { readMirror, type Mirror } from "./mirror"
@@ -228,8 +229,8 @@ function numberDrafts(dive: Map<string, Dive>) {
 
 // The entities a draft creates, as the log sends them. One the copy already
 // has is left as the server has it.
-function addEntities(log: LogView, draft: Draft) {
-  for (const entity of draft.entities) {
+function addEntities(log: LogView, entities: NewEntity[]) {
+  for (const entity of entities) {
     const { id } = entity
     const map = {
       site: log.sites,
@@ -277,9 +278,29 @@ const readDrafts = (queue: QueueDb) =>
     return []
   })
 
+// The entities dives saved without their required fields create (see
+// unfinished.ts), so another dive's form can pick them before either one
+// uploads. Like the drafts, a queue that won't open mustn't hide the log.
+const readUnfinishedEntities = (queue: QueueDb) =>
+  queue.unfinished
+    .toArray()
+    .then((rows) =>
+      rows.flatMap(
+        (row) => (row.values as { created?: NewEntity[] }).created ?? []
+      )
+    )
+    .catch((error: unknown) => {
+      console.warn("Couldn't read the drafts' entities", error)
+      return [] as NewEntity[]
+    })
+
 // The mirror with the drafts laid over it. Only what a draft changes is
 // copied: the rest is the mirror's own, never changed here.
-function viewOf({ meta, ...mirror }: Mirror, drafts: Draft[]): LogView {
+function viewOf(
+  { meta, ...mirror }: Mirror,
+  drafts: Draft[],
+  unfinished: NewEntity[] = []
+): LogView {
   // Shown, and opened, before they upload; a draft wins over a mirror row
   // with its id, which is the same dive edited since it uploaded.
   const dive = drafts.length ? new Map(mirror.dives) : mirror.dives
@@ -304,7 +325,8 @@ function viewOf({ meta, ...mirror }: Mirror, drafts: Draft[]): LogView {
         b.id.localeCompare(a.id)
     )
   const links = linksOf(mirror.diveLinks)
-  const entities = drafts.some((draft) => draft.entities.length)
+  const entities =
+    unfinished.length > 0 || drafts.some((draft) => draft.entities.length)
   const fresh = <T>(map: Map<string, T>) => (entities ? new Map(map) : map)
   const log: LogView = {
     version: meta.version,
@@ -330,9 +352,17 @@ function viewOf({ meta, ...mirror }: Mirror, drafts: Draft[]): LogView {
       tags: fields.tags ?? [],
     })
     try {
-      addEntities(log, draft)
+      addEntities(log, draft.entities)
     } catch (error) {
       console.warn("Couldn't read a draft's entities", draft.id, error)
+    }
+  }
+  // One at a time, so one that can't be read doesn't hide the rest.
+  for (const entity of unfinished) {
+    try {
+      addEntities(log, [entity])
+    } catch (error) {
+      console.warn("Couldn't read a draft's entity", entity.id, error)
     }
   }
   return log
@@ -345,13 +375,14 @@ export async function readLog(
   // Drafts before the copy: an upload writes the log before it drops the
   // draft, so a read between the two still finds the dive in one of them.
   const drafts = await readDrafts(queue)
+  const unfinished = await readUnfinishedEntities(queue)
   const { mirror, blocked } = await readMirror(db)
   // A flag an updated app now understands no longer blocks, as in syncLog.
   return {
     loaded: true,
     reach: "ok",
     blocked: !!blocked && blocked.schemaVersion > latestSchemaVersion,
-    log: mirror ? viewOf(mirror, drafts) : null,
+    log: mirror ? viewOf(mirror, drafts, unfinished) : null,
   }
 }
 
@@ -409,9 +440,15 @@ async function showLog(mirror: Mirror, current: () => Promise<boolean>) {
     // Drafts before the check, as in readLog: an upload writes its log
     // before it drops the draft, so the dive is in one of the two.
     const drafts = await readDrafts(defaultQueue)
+    const unfinished = await readUnfinishedEntities(defaultQueue)
     if (!(await current())) return
     setLog(
-      { ...state, loaded: true, blocked: false, log: viewOf(mirror, drafts) },
+      {
+        ...state,
+        loaded: true,
+        blocked: false,
+        log: viewOf(mirror, drafts, unfinished),
+      },
       defaultDb
     )
   } catch (error) {
