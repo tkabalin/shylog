@@ -5,31 +5,46 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router"
 import type { Dive } from "@/data/db"
 import { leaveAfterDelete } from "@/dive/delete-sheet"
 import { useLog, type LogView } from "@/data/log"
+import {
+  deleteUnfinished,
+  useUnfinished,
+  type Unfinished,
+} from "@/data/unfinished"
 import { useAutosave } from "@/dive/form/autosave"
 import { DiveForm } from "@/dive/form/dive-form"
 import { saveDraftEdit, saveSyncedEdit } from "@/dive/form/save"
 import { fromDive, type FormValues } from "@/dive/form/values"
+import { overDive } from "@/dive/unfinished"
 
 // Edit is pushed from the dive's detail, and its own screen rather than a
 // child of it, so the form gets the whole screen.
 export const Route = createFileRoute("/dive/$diveId_/edit")({
+  // A draft being added to the dive (see dive/unfinished.ts).
+  validateSearch: (search: Record<string, unknown>): { draft?: string } =>
+    typeof search.draft === "string" ? { draft: search.draft } : {},
   component: EditDivePage,
 })
 
 // The form's values with the saved values they were typed over, so an edit
-// sends only what was typed, not a sync's changes undone.
+// sends only what was typed, not a sync's changes undone, and the draft laid
+// over them, so a kept form is only restored for the same visit.
 interface Kept {
   values: FormValues
   original: FormValues
+  draft?: string
 }
 
 function EditDivePage() {
   const { diveId } = Route.useParams()
+  const search = Route.useSearch()
   const { log, loaded } = useLog()
   const autosave = useAutosave<Kept>(diveId)
+  const drafts = useUnfinished()
   const dive = log?.dive.get(diveId)
   // Nothing until the first sync has filled the log, as on the detail.
   if (!loaded || !log || autosave.restored === undefined) return null
+  if (search.draft && !drafts) return null
+  const draft = drafts?.find((each) => each.id === search.draft)
   if (!dive || dive.deletedAt) {
     return (
       <div className="flex flex-col gap-2 p-4 pt-[calc(1rem+env(safe-area-inset-top))] md:mx-auto md:w-full md:max-w-3xl">
@@ -55,6 +70,7 @@ function EditDivePage() {
       diveId={diveId}
       dive={dive}
       log={log}
+      draft={draft}
       autosave={autosave}
     />
   )
@@ -64,11 +80,13 @@ function EditDive({
   diveId,
   dive,
   log,
+  draft,
   autosave,
 }: {
   diveId: string
   dive: Dive
   log: LogView
+  draft?: Unfinished
   autosave: ReturnType<typeof useAutosave<Kept>>
 }) {
   const router = useRouter()
@@ -79,6 +97,7 @@ function EditDive({
   const [restored] = useState(() => {
     const kept = autosave.restored
     return kept &&
+      kept.draft === draft?.id &&
       JSON.stringify(kept.original) === JSON.stringify(fromDive(dive, log))
       ? kept
       : null
@@ -92,6 +111,10 @@ function EditDive({
   // Taken once: a sync while the form is open changes the dive, but not
   // what the diver typed over.
   const [original] = useState(() => restored?.original ?? fromDive(dive, log))
+  // Taken once too, so the draft's values aren't laid over again by a sync.
+  const [initial] = useState(
+    () => restored?.values ?? (draft ? overDive(original, draft) : original)
+  )
 
   // Save and Cancel go back to the detail behind the form, or replace the
   // form with it when the form was opened on its own.
@@ -107,13 +130,24 @@ function EditDive({
       log={log}
       dive={dive}
       original={original}
-      initial={restored?.values ?? original}
-      onChange={(values) => autosave.write({ values, original })}
+      initial={initial}
+      onChange={(values) =>
+        autosave.write({ values, original, draft: draft?.id })
+      }
       onSave={async (values) => {
         if (dive.draft) await saveDraftEdit(diveId, original, values)
         else await saveSyncedEdit(diveId, original, values)
         await autosave.clear()
-        close()
+        if (!draft) return close()
+        // The dive has what the draft held now, which its page shows in the
+        // form's place: what came of it, one back from the Log.
+        await deleteUnfinished(draft.id)
+        await navigate({
+          to: "/dive/$diveId",
+          params: { diveId },
+          replace: true,
+          state: { fromLog: router.state.location.state.fromLog },
+        })
       }}
       onCancel={close}
       onDiscard={() => void autosave.clear()}

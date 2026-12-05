@@ -1,8 +1,15 @@
 import { entityCreateOrder, patchDiveRequest, type DiveId } from "@shylog/core"
 
 import { apiClient } from "@/api/client"
-import { editDraft, listDrafts, readDraft, saveDraft } from "@/data/drafts"
+import {
+  editDraft,
+  listDrafts,
+  queue,
+  readDraft,
+  saveDraft,
+} from "@/data/drafts"
 import { saveEdit, saveFailure, unreachable } from "@/data/edits"
+import { deleteUnfinished, refreshUnfinished } from "@/data/unfinished"
 import { draftChanged } from "@/data/upload"
 
 import {
@@ -23,24 +30,40 @@ const ordered = (entities: NewEntity[]) =>
 // it picked that another draft created, which the server may not have yet
 // (an upsertEntity for an id it has already uses that entity as it is).
 async function carried(diveId: string, values: FormValues, own: NewEntity[]) {
-  const others = (await listDrafts())
-    .filter((draft) => draft.id !== diveId)
-    .flatMap((draft) => draft.entities)
-    .filter((entity) => !own.some((mine) => mine.id === entity.id))
+  const others = [
+    ...(await listDrafts())
+      .filter((draft) => draft.id !== diveId)
+      .flatMap((draft) => draft.entities),
+    // And one a dive saved without its required fields created.
+    ...(await queue.unfinished.toArray())
+      .filter((row) => row.id !== diveId)
+      .flatMap((row) => (row.values as FormValues).created),
+  ].filter((entity) => !own.some((mine) => mine.id === entity.id))
   return ordered(usedEntities(values, [...own, ...others]))
 }
 
 // A new dive is a draft on the phone, with the entities it creates, and
-// uploads straight away; it shows at once whether or not that works.
+// uploads straight away; it shows at once whether or not that works. One
+// saved earlier without its required fields (see unfinished.ts) goes in the
+// same transaction, so the Log never shows both, or neither.
 export async function saveNewDive(diveId: DiveId, values: FormValues) {
   // Saved already, by a visit the app was closed after or a Try again
   // after a later step failed: the same draft, rewritten.
-  if (await readDraft(diveId)) return saveDraftEdit(diveId, values, values)
-  await saveDraft(
-    diveId,
-    toFields(values).fields,
-    await carried(diveId, values, values.created)
+  if (await readDraft(diveId)) {
+    await saveDraftEdit(diveId, values, values)
+    await deleteUnfinished(diveId)
+    return
+  }
+  const entities = await carried(diveId, values, values.created)
+  await queue.transaction(
+    "rw",
+    [queue.drafts, queue.ops, queue.meta, queue.unfinished],
+    async () => {
+      await saveDraft(diveId, toFields(values).fields, entities)
+      await queue.unfinished.delete(diveId)
+    }
   )
+  await refreshUnfinished()
   await draftChanged()
 }
 

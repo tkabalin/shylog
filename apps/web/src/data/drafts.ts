@@ -56,6 +56,15 @@ export interface SavedForm {
   values: unknown
 }
 
+// A dive saved without its required fields (see unfinished.ts).
+export interface UnfinishedRow {
+  id: string
+  createdAt: string
+  updatedAt: string
+  values: unknown
+  blank: unknown
+}
+
 // Apart from the log mirror, which a sync clears and replaces, and with its
 // own schema version, so newer app code can migrate drafts older code wrote.
 // Bump the version when a table or index changes.
@@ -64,6 +73,7 @@ export class QueueDb extends Dexie {
   ops!: EntityTable<OpRow, "opId">
   meta!: EntityTable<{ key: "device"; id: Id<"device"> }, "key">
   forms!: EntityTable<SavedForm, "key">
+  unfinished!: EntityTable<UnfinishedRow, "id">
 
   constructor(name = "shylog-queue") {
     super(name)
@@ -73,6 +83,7 @@ export class QueueDb extends Dexie {
       meta: "key",
       forms: "key",
     })
+    this.version(2).stores({ unfinished: "id, createdAt" })
   }
 }
 

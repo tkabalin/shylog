@@ -26,6 +26,7 @@ import { FilterPills } from "@/components/filter-pills"
 import { LogHeader } from "@/components/log-header"
 import { MonthGroup } from "@/components/month-group"
 import { NoLog } from "@/components/no-log"
+import { UnfinishedCard } from "@/components/unfinished-card"
 import { buttonVariants } from "@/components/ui/button"
 import {
   Empty,
@@ -42,6 +43,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLog, type LogView } from "@/data/log"
+import { useUnfinished } from "@/data/unfinished"
 import { isReturn } from "@/lib/keys"
 import { rootFlag } from "@/lib/root-flag"
 import {
@@ -104,6 +106,7 @@ export const Route = createFileRoute("/")({
 
 function LogPage() {
   const { log } = useLog()
+  const drafts = useUnfinished()
   // So the first dive opened draws its chart without waiting on the code.
   usePreloadChart()
   const search = Route.useSearch()
@@ -138,10 +141,39 @@ function LogPage() {
   )
 
   if (!log) return <NoLog title="Log" skeleton={<LogSkeleton />} />
+  // The drafts too, a moment later on the first visit, so their cards
+  // don't push the dives down once drawn.
+  if (!drafts)
+    return (
+      <div className="flex min-h-full flex-col pt-[env(safe-area-inset-top)]">
+        <h1 className="sr-only">Log</h1>
+        <LogSkeleton />
+      </div>
+    )
+
+  // Drafts lead the Log, and step aside while it is searched or filtered,
+  // as nothing in them is a logged dive to find.
+  const filtered = !!search.q || Object.values(filters).some(Boolean)
+  const draftCards = !filtered && drafts.length > 0 && (
+    <div
+      className={cn(
+        "flex flex-col gap-2 px-4 pt-3 md:mx-auto md:w-full md:max-w-3xl",
+        // With no dives there is no header to keep them clear of the
+        // status bar.
+        !log.dives.length && "pt-[calc(0.75rem+env(safe-area-inset-top))]"
+      )}
+    >
+      <h2 className="sr-only">Drafts</h2>
+      {drafts.map((draft) => (
+        <UnfinishedCard key={draft.id} draft={draft} log={log} />
+      ))}
+    </div>
+  )
 
   return (
     <div className="flex min-h-full flex-col">
       <h1 className="sr-only">Log</h1>
+      {!log.dives.length && draftCards}
       {!log.dives.length ? (
         <>
           <Empty className="flex-1">
@@ -244,6 +276,7 @@ function LogPage() {
               <FilterPills log={log} filters={filters} onChange={setFilters} />
             </div>
           </LogHeader>
+          {draftCards}
           {/* Room below the last card for the floating button. Wide screens
               keep the list to a readable column. */}
           <div

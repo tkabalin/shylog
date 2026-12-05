@@ -3,6 +3,7 @@ import { newId, type DiveId } from "@shylog/core"
 import { createFileRoute, Navigate, useRouter } from "@tanstack/react-router"
 
 import { useLog, type LogView } from "@/data/log"
+import { saveUnfinished } from "@/data/unfinished"
 import { useAutosave } from "@/dive/form/autosave"
 import { DiveForm } from "@/dive/form/dive-form"
 import { saveNewDive } from "@/dive/form/save"
@@ -71,6 +72,14 @@ function NewDive({
           // has the dive's page celebrate it (see dive/celebration.ts).
           state: { fromLog: router.state.location.state.fromLog, saved: true },
         })
+      }}
+      onSaveUnfinished={async (values) => {
+        await saveUnfinished(diveId, values, blank)
+        await autosave.clear()
+        // Back to the Log, where it leads the list, or the Log in the form's
+        // place when another screen opened it.
+        if (router.state.location.state.fromLog) close()
+        else await navigate({ to: "/", replace: true })
       }}
       onCancel={close}
       onDiscard={() => void autosave.clear()}
