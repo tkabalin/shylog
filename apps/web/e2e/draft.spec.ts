@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 
 import { diveId, fixtureStart, getLog, patchDive, test } from "./api"
 import { still } from "./ui"
@@ -65,4 +65,66 @@ test("saves a dive without its depth as a draft, then adds it to a logged dive @
   )
   expect(saved?.notes).toContain(notes)
   expect(saved?.startPressure).toBe(200)
+})
+
+// A draft of notes alone, saved from the Log, which it then leads. The
+// Log's way to a new dive is the floating button on a phone and the
+// header's New dive on a desktop.
+async function saveDraft(page: Page, notes: string, open = "Log a dive") {
+  await page.goto("/")
+  await page.getByRole("link", { name: open, exact: true }).click()
+  await page.getByLabel("General").fill(notes)
+  await page.getByRole("button", { name: "Save draft", exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  const card = page.getByRole("link", { name: /^Draft/ })
+  await expect(card).toContainText(notes)
+  return card
+}
+
+// A finger's drag along the card, from near its trailing edge.
+async function swipe(page: Page, card: Locator, by: number) {
+  const box = (await card.boundingBox())!
+  const y = box.y + box.height / 2
+  const x = box.x + box.width - 20
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - by, y, { steps: 12 })
+  await page.mouse.up()
+}
+
+test("swipes a draft open to show Delete, and away with an Undo", async ({
+  page,
+}) => {
+  const card = await saveDraft(page, `E2E swipe ${Date.now()}`)
+  const left = async () => (await card.boundingBox())!.x
+  const rest = await left()
+
+  // A short swipe opens it, and a tap on the card closes it again rather
+  // than opening the draft.
+  await swipe(page, card, 90)
+  await expect.poll(left).toBeLessThan(rest - 80)
+  await card.click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect.poll(left).toBe(rest)
+
+  // A long one deletes it, which Undo takes back.
+  await swipe(page, card, 300)
+  await expect(card).toHaveCount(0)
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(card).toBeVisible()
+})
+
+test.describe("at desktop width", () => {
+  test.use({ viewport: { width: 1024, height: 768 } })
+
+  test("deletes a draft from its card's trash button, with an Undo", async ({
+    page,
+  }) => {
+    const card = await saveDraft(page, `E2E trash ${Date.now()}`, "New dive")
+    await card.hover()
+    await page.getByRole("button", { name: "Delete draft" }).click()
+    await expect(card).toHaveCount(0)
+    await page.getByRole("button", { name: "Undo" }).click()
+    await expect(card).toBeVisible()
+  })
 })
