@@ -30,6 +30,7 @@ import { Route as YouNdlRouteImport } from './routes/you/ndl'
 import { Route as YouPackingRouteImport } from './routes/you/packing'
 import { Route as DiveDiveIdProfileRouteImport } from './routes/dive/$diveId.profile'
 import { Route as DiveDiveIdEditRouteImport } from './routes/dive/$diveId_.edit'
+import { Route as DiveDraftDraftIdRouteImport } from './routes/dive/draft.$draftId'
 import { Route as ImportReviewPairedRouteImport } from './routes/import/review_.paired'
 import { Route as YouCertificationsCardIdRouteImport } from './routes/you/certifications/$cardId'
 import { Route as YouEntitiesIndexRouteImport } from './routes/you/entities/index'
@@ -143,6 +144,11 @@ const DiveDiveIdEditRoute = DiveDiveIdEditRouteImport.update({
   path: '/dive/$diveId/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DiveDraftDraftIdRoute = DiveDraftDraftIdRouteImport.update({
+  id: '/dive/draft/$draftId',
+  path: '/dive/draft/$draftId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ImportReviewPairedRoute = ImportReviewPairedRouteImport.update({
   id: '/import/review_/paired',
   path: '/import/review/paired',
@@ -201,6 +207,7 @@ export interface FileRoutesByFullPath {
   '/you/': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId/edit': typeof DiveDiveIdEditRoute
+  '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
   '/import/review/paired': typeof ImportReviewPairedRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities/': typeof YouEntitiesIndexRoute
@@ -231,6 +238,7 @@ export interface FileRoutesByTo {
   '/you': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId/edit': typeof DiveDiveIdEditRoute
+  '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
   '/import/review/paired': typeof ImportReviewPairedRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities': typeof YouEntitiesIndexRoute
@@ -262,6 +270,7 @@ export interface FileRoutesById {
   '/you/': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId_/edit': typeof DiveDiveIdEditRoute
+  '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
   '/import/review_/paired': typeof ImportReviewPairedRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities/': typeof YouEntitiesIndexRoute
@@ -294,6 +303,7 @@ export interface FileRouteTypes {
     | '/you/'
     | '/dive/$diveId/profile'
     | '/dive/$diveId/edit'
+    | '/dive/draft/$draftId'
     | '/import/review/paired'
     | '/you/certifications/$cardId'
     | '/you/entities/'
@@ -324,6 +334,7 @@ export interface FileRouteTypes {
     | '/you'
     | '/dive/$diveId/profile'
     | '/dive/$diveId/edit'
+    | '/dive/draft/$draftId'
     | '/import/review/paired'
     | '/you/certifications/$cardId'
     | '/you/entities'
@@ -354,6 +365,7 @@ export interface FileRouteTypes {
     | '/you/'
     | '/dive/$diveId/profile'
     | '/dive/$diveId_/edit'
+    | '/dive/draft/$draftId'
     | '/import/review_/paired'
     | '/you/certifications/$cardId'
     | '/you/entities/'
@@ -384,6 +396,7 @@ export interface RootRouteChildren {
   ImportIndexRoute: typeof ImportIndexRoute
   YouIndexRoute: typeof YouIndexRoute
   DiveDiveIdEditRoute: typeof DiveDiveIdEditRoute
+  DiveDraftDraftIdRoute: typeof DiveDraftDraftIdRoute
   ImportReviewPairedRoute: typeof ImportReviewPairedRoute
   YouEntitiesIndexRoute: typeof YouEntitiesIndexRoute
   ImportReviewComputerRefRoute: typeof ImportReviewComputerRefRoute
@@ -541,6 +554,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DiveDiveIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dive/draft/$draftId': {
+      id: '/dive/draft/$draftId'
+      path: '/dive/draft/$draftId'
+      fullPath: '/dive/draft/$draftId'
+      preLoaderRoute: typeof DiveDraftDraftIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/import/review_/paired': {
       id: '/import/review_/paired'
       path: '/import/review/paired'
@@ -640,6 +660,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImportIndexRoute: ImportIndexRoute,
   YouIndexRoute: YouIndexRoute,
   DiveDiveIdEditRoute: DiveDiveIdEditRoute,
+  DiveDraftDraftIdRoute: DiveDraftDraftIdRoute,
   ImportReviewPairedRoute: ImportReviewPairedRoute,
   YouEntitiesIndexRoute: YouEntitiesIndexRoute,
   ImportReviewComputerRefRoute: ImportReviewComputerRefRoute,

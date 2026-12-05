@@ -248,7 +248,7 @@ describe("drafts", () => {
     expect(real.name).not.toBe(new LogDb().name)
     await queue.open()
     await db.open()
-    expect(queue.verno).toBe(1)
+    expect(queue.verno).toBe(2)
     expect(db.verno).toBe(6)
 
     await saveDraft("dive-new", fields(), [site], queue)
@@ -484,6 +484,29 @@ describe("drafts in the log", () => {
       professionals: ["person-guide"],
       tags: ["night"],
     })
+  })
+
+  it("offers the people a dive saved without its required fields made", async () => {
+    // As data/unfinished.ts stores it: the form's values, as they were.
+    await queue.unfinished.put({
+      id: "dive-later",
+      createdAt: "2026-10-20T10:00:00.000Z",
+      updatedAt: "2026-10-20T10:00:00.000Z",
+      values: {
+        created: [
+          { kind: "person", id: "person-lerato", fields: { name: "Lerato" } },
+        ],
+      },
+      blank: { created: [] },
+    })
+    const { log: view } = await readLog(db, queue)
+    expect(view!.people.get("person-lerato")).toEqual({
+      id: "person-lerato",
+      name: "Lerato",
+    })
+    expect(view!.pending.has("person-lerato")).toBe(true)
+    // It isn't a dive.
+    expect(view!.dives.map((dive) => dive.id)).toEqual(["dive-a"])
   })
 
   it("shows a refused draft's reason", async () => {

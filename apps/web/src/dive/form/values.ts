@@ -288,6 +288,26 @@ const schemaField: Record<string, FieldName> = {
 }
 
 const required = "Required"
+const chooseSite = "Choose a site"
+const requiredGas = "Required for nitrox"
+
+// Whether the only things stopping a save are required fields left empty,
+// with one the dive computer gives among them: with only the site or the
+// gas left, it was forgotten, and the form says so rather than keep a draft.
+export function onlyMissing(errors: Errors) {
+  const missing: Errors = {
+    siteId: chooseSite,
+    time: required,
+    duration: required,
+    maxDepth: required,
+    oxygen: requiredGas,
+  }
+  const found = Object.entries(errors)
+  return (
+    found.every(([name, message]) => missing[name as FieldName] === message) &&
+    (["time", "duration", "maxDepth"] as const).some((name) => errors[name])
+  )
+}
 
 // The form's values in database units, as core's dive schema takes them,
 // with a message for each field that can't be saved as it is.
@@ -324,7 +344,7 @@ export function toFields(values: FormValues): {
   }
 
   // In the form's order, so a save scrolls to the first one on screen.
-  if (!values.siteId) errors.siteId = "Choose a site"
+  if (!values.siteId) errors.siteId = chooseSite
   else fields.siteId = values.siteId
   if (!values.time) errors.time = required
   else fields.startTime = `${values.date}T${values.time}:00`
@@ -382,7 +402,7 @@ export function toFields(values: FormValues): {
     if (tenths != null && (tenths <= 210 || tenths > 1000))
       errors.oxygen = "Between 21.1 and 100"
     else if (tenths != null) fields.oxygen = tenths
-    else if (!errors.oxygen) errors.oxygen = "Required for nitrox"
+    else if (!errors.oxygen) errors.oxygen = requiredGas
   }
 
   // Bar, as the spec stores it: a computer or import may give a fraction.
