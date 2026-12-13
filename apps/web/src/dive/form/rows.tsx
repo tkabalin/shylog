@@ -600,17 +600,21 @@ export function DifferenceLine({
   )
 }
 
-// A calculated figure, as the dive form's Calculated block shows it.
+// A calculated figure: the dive form's Calculated block and the SAC
+// calculator's figures under its rate.
 export function Figure({
   term,
   value,
   unit,
   warn,
+  faint,
 }: {
   term: string
   value: string | undefined
   unit: string
   warn?: boolean
+  // The dash drawn as faintly as a big figure's beside it.
+  faint?: boolean
 }) {
   return (
     <div className="flex flex-col-reverse gap-px py-0.5">
@@ -618,7 +622,8 @@ export function Figure({
       <dd
         className={cn(
           "text-base font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums",
-          warn && "text-destructive"
+          warn && "text-destructive",
+          faint && value == null && "text-muted-foreground/45"
         )}
       >
         {value ?? "—"}

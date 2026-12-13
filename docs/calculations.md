@@ -32,6 +32,8 @@ SAC rate is the gas a diver breathes per minute, scaled back to the surface, so 
 
 **A hand-entered value wins.** Subsurface always takes duration and average depth from the samples. Shylog takes them from the samples too, unless the diver typed their own, because everywhere else in the app a hand-entered value beats the computer's. The server stores the samples' figures on the dive, so the phone can work out SAC without downloading the profile.
 
+**A calculator beside the log.** The SAC calculator on You runs the same function on figures typed in, with nothing saved. Beside the rate it shows the gas used and a pressure rate in bar per minute at the surface, for a diver who plans by the gauge on the same cylinder. That one takes the drop as the gauge reads it, with no Z, so it reads a few per cent above SAC divided by the cylinder's volume.
+
 ## MOD and max PO₂
 
 The maximum operating depth is how deep a gas can be breathed before its oxygen partial pressure passes a limit. Shylog follows `gas_mod` in integer arithmetic, and keeps Subsurface's rounding rule (round down, except within 0.01 m of the next step) but applies it at 0.1 m rather than 1 m. Subsurface's cylinder table shows 33 m for 32 % nitrox at 1.4 bar; Shylog shows 33.2 m, as a diver planning to the limit wants the extra 20 cm. `gas_mod` already takes the rounding step as an argument, so this is the same function called with 100 mm instead of 1000.
