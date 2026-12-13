@@ -1,42 +1,41 @@
 import {
-  airOxygen,
   gasUsed,
   litresToMillilitres,
   minutesToSeconds,
   parseDecimal,
   parseWhole,
-  percentToTenths,
   pressureSacRate,
   sacRate,
   type WaterType,
 } from "@shylog/core"
 
-// The SAC calculator's fields as typed, in the dive form's units.
+import { oxygenOf } from "@/tools/mixes"
+
+// The SAC calculator's figures as typed, in the dive form's units, with
+// the mix in per cent, 21 for air.
 export interface SacValues {
   cylinderVolume: string
-  nitrox: boolean
-  oxygen: string
   startPressure: string
   endPressure: string
   duration: string
   averageDepth: string
+  mix: number
   waterType: WaterType
 }
 
-export type SacField = Exclude<keyof SacValues, "nitrox" | "waterType">
+export type SacField = Exclude<keyof SacValues, "mix" | "waterType">
 
 export const blankSac: SacValues = {
   cylinderVolume: "",
-  nitrox: false,
-  oxygen: "",
   startPressure: "",
   endPressure: "",
   duration: "",
   averageDepth: "",
+  mix: 21,
   waterType: "salt",
 }
 
-// The figures for what's typed so far, each once its own inputs parse, with
+// The figures for what's in so far, each once its own inputs parse, with
 // the dive form's message for a field that doesn't. Nothing is stored, so
 // the form's limits (20 L, 300 bar) don't apply and a twinset's 24 L works.
 export function sacFigures(values: SacValues) {
@@ -57,17 +56,6 @@ export function sacFigures(values: SacValues) {
   if (cylinderVolume === 0) {
     errors.cylinderVolume = "Too small"
     cylinderVolume = null
-  }
-
-  // Air is 20.9 % in every calculation, as on a dive.
-  let oxygen: number | null = airOxygen
-  if (values.nitrox) {
-    const percent = decimal("oxygen", true)
-    oxygen = percent == null ? null : percentToTenths(percent)
-    if (oxygen != null && (oxygen < 210 || oxygen > 1000)) {
-      errors.oxygen = "Between 21 and 100"
-      oxygen = null
-    }
   }
 
   const startPressure = decimal("startPressure", false)
@@ -91,6 +79,7 @@ export function sacFigures(values: SacValues) {
   const averageDepth = decimal("averageDepth", true)
 
   const water = { waterType: values.waterType }
+  const oxygen = oxygenOf(values.mix)
   const gas = { startPressure, endPressure, cylinderVolume, oxygen }
   const dive = { startPressure, endPressure, duration, averageDepth }
   return {

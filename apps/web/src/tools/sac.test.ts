@@ -40,13 +40,11 @@ describe("sacFigures", () => {
     })
   })
 
-  it("waits for the oxygen with Nitrox on, as the dive form's SAC does", () => {
-    const waiting = sacFigures({ ...typed, nitrox: true })
-    expect(waiting).toMatchObject({ sac: null, gasUsed: null, errors: {} })
-    expect(waiting.pressureRate).toBe(1.046)
-    const nitrox = sacFigures({ ...typed, nitrox: true, oxygen: "32" })
+  it("counts a nitrox mix through its compressibility alone", () => {
+    const nitrox = sacFigures({ ...typed, mix: 32 })
     expect(nitrox.gasUsed).toBe(1591.917)
-    expect(nitrox.sac).not.toBe(11.724)
+    expect(nitrox.sac).toBe(11.89)
+    expect(nitrox.pressureRate).toBe(1.046)
   })
 
   it("takes a twinset's 24 L, past the dive form's single cylinder", () => {
@@ -60,8 +58,6 @@ describe("sacFigures", () => {
     const { errors, sac } = sacFigures({
       ...typed,
       cylinderVolume: "0",
-      oxygen: "18",
-      nitrox: true,
       endPressure: "210",
       duration: "45.5",
       averageDepth: "deep",
@@ -69,7 +65,6 @@ describe("sacFigures", () => {
     expect(sac).toBeNull()
     expect(errors).toEqual({
       cylinderVolume: "Must be above 0",
-      oxygen: "Between 21 and 100",
       endPressure: "Above the start pressure",
       duration: "Whole numbers only",
       averageDepth: "Not a number",

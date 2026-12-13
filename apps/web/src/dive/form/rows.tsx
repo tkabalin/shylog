@@ -600,6 +600,15 @@ export function DifferenceLine({
   )
 }
 
+// A figure's font size inside an `@container`: `size` px, or smaller once
+// its digits would crowd `room` (its unit and gaps) out. Geist's semibold
+// digits are at most 0.625 em, a point or comma 0.25 em.
+export const fitted = (text: string, size: number, room: string) => {
+  const points = text.replace(/[^.,]/g, "").length
+  const em = (text.length - points) * 0.625 + points * 0.25
+  return `min(${size}px, (100cqi - ${room}) / ${em.toFixed(3)})`
+}
+
 // A calculated figure: the dive form's Calculated block and the SAC
 // calculator's figures under its rate.
 export function Figure({
@@ -608,23 +617,35 @@ export function Figure({
   unit,
   warn,
   faint,
+  fit,
 }: {
   term: string
   value: string | undefined
   unit: string
   warn?: boolean
-  // The dash drawn as faintly as a big figure's beside it.
+  // The dash drawn as faintly and thinly as a big figure's beside it.
   faint?: boolean
+  // Shrinks a long figure to keep it and its unit in the column, for the
+  // calculator's figures, which have no limits.
+  fit?: boolean
 }) {
   return (
-    <div className="flex flex-col-reverse gap-px py-0.5">
+    <div
+      className={cn("flex flex-col-reverse gap-px py-0.5", fit && "@container")}
+    >
       <dt className="text-xs text-muted-foreground">{term}</dt>
       <dd
         className={cn(
           "text-base font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums",
           warn && "text-destructive",
-          faint && value == null && "text-muted-foreground/45"
+          faint && value == null && "font-light text-muted-foreground/45"
         )}
+        // The unit's 12 px letters average under half a rem each.
+        style={
+          fit && value != null
+            ? { fontSize: fitted(value, 16, `${unit.length / 2 + 0.25}rem`) }
+            : undefined
+        }
       >
         {value ?? "—"}
         {value != null && (
