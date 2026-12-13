@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { airOxygen, defaultSettings, maxPo2 as po2At, mod } from "@shylog/core"
+import { defaultSettings, maxPo2 as po2At, mod } from "@shylog/core"
 import { createFileRoute } from "@tanstack/react-router"
 import { cn } from "cn"
 
@@ -17,6 +17,7 @@ import {
   stuckHeader,
   ToolHeading,
 } from "@/tools/parts"
+import { mixName, oxygenOf, parsePercent, percentText } from "@/tools/mixes"
 import { PageBar } from "@/you/bar"
 
 export const Route = createFileRoute("/you/ndl")({
@@ -35,17 +36,6 @@ const presets = [
   { value: 40, label: "EAN40" },
 ]
 
-const oxygenOf = (percent: number) =>
-  percent <= 21 ? airOxygen : Math.round(percent * 10)
-
-// To the tenth, from what was typed, with a comma for a point. Under 21 is
-// taken as still being typed (the 3 of 32), so the table waits.
-function parsePercent(text: string) {
-  const value = Number.parseFloat(text.replace(",", "."))
-  if (Number.isNaN(value) || value < 21) return null
-  return Math.min(100, Math.round(value * 10) / 10)
-}
-
 // A step to the next whole per cent, from a whole one or between two.
 function stepped(percent: number, direction: -1 | 1) {
   const whole = Number.isInteger(percent)
@@ -55,15 +45,6 @@ function stepped(percent: number, direction: -1 | 1) {
       : Math.ceil(percent)
   return Math.min(100, Math.max(21, whole))
 }
-
-const percentText = (percent: number) => percent.toFixed(1).replace(/\.0$/, "")
-
-const mixName = (percent: number) =>
-  percent <= 21
-    ? "Air"
-    : percent >= 100
-      ? "Pure O₂"
-      : `EAN${percentText(percent)}`
 
 // To the hundredth, but up past a line, so a row there never reads as the
 // limit itself (1.401 bar as 1.40 under "MOD @ 1.4"). Up from whole mbar.

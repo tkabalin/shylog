@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import {
   IconCheck,
   IconMinus,
@@ -120,6 +126,40 @@ export const stuckHeader =
 const stepButton =
   "relative inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-muted text-foreground transition-[scale,opacity] duration-150 ease-out select-none hover:opacity-80 active:scale-96 active:opacity-70 active:duration-0 motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-40 desk:size-10"
 
+// A tool's typed figure. Return closes the keyboard, and focus selects
+// the figure, so typing replaces it.
+export function FigureInput({
+  className,
+  onFocus,
+  ...props
+}: ComponentProps<"input">) {
+  return (
+    <input
+      type="text"
+      enterKeyHint="done"
+      autoComplete="off"
+      onKeyDown={(event) => {
+        if (isReturn(event)) event.currentTarget.blur()
+      }}
+      onFocus={(event) => {
+        onFocus?.(event)
+        // Again after the tap: WebKit's mouseup clears a selection
+        // made on focus, and typing would add to the old figure.
+        const input = event.currentTarget
+        input.select()
+        requestAnimationFrame(() => {
+          if (document.activeElement === input) input.select()
+        })
+      }}
+      className={cn(
+        "w-full min-w-0 bg-transparent p-0 text-right font-semibold tabular-nums outline-none placeholder:text-muted-foreground/45",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
 // The boards' big figure between a minus and a plus, typed or stepped.
 export function Stepper({
   label,
@@ -168,28 +208,13 @@ export function Stepper({
         </button>
         <label className="flex min-w-0 flex-1 items-baseline justify-center gap-1">
           <span className="sr-only">{label}</span>
-          <input
-            type="text"
+          <FigureInput
             inputMode={inputMode}
-            enterKeyHint="done"
-            autoComplete="off"
             value={value}
             placeholder={placeholder}
             onChange={(event) => onType(event.target.value)}
-            onKeyDown={(event) => {
-              if (isReturn(event)) event.currentTarget.blur()
-            }}
             onBlur={onDone}
-            onFocus={(event) => {
-              // Again after the tap: WebKit's mouseup clears a selection
-              // made on focus, and typing would add to the old figure.
-              const input = event.currentTarget
-              input.select()
-              requestAnimationFrame(() => {
-                if (document.activeElement === input) input.select()
-              })
-            }}
-            className="w-full max-w-32 min-w-0 bg-transparent p-0 text-right text-[44px] leading-[52px] font-semibold tracking-[-0.03em] tabular-nums outline-none placeholder:text-muted-foreground/45"
+            className="max-w-32 text-[44px] leading-[52px] tracking-[-0.03em]"
           />
           {/* As faint as the placeholder while the figure is blank. */}
           <span
