@@ -111,6 +111,7 @@ import {
   DifferenceLine,
   ErrorLine,
   Field,
+  Figure,
   FormShown,
   Label,
   Marker,
@@ -1692,38 +1693,6 @@ export function DiveForm({
         )}
       </div>
     </FormShown.Provider>
-  )
-}
-
-function Figure({
-  term,
-  value,
-  unit,
-  warn,
-}: {
-  term: string
-  value: string | undefined
-  unit: string
-  warn?: boolean
-}) {
-  return (
-    <div className="flex flex-col-reverse gap-px py-0.5">
-      <dt className="text-xs text-muted-foreground">{term}</dt>
-      <dd
-        className={cn(
-          "text-base font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums",
-          warn && "text-destructive"
-        )}
-      >
-        {value ?? "—"}
-        {value != null && (
-          <span className="ml-0.5 text-xs font-medium tracking-normal text-muted-foreground">
-            {unit}
-          </span>
-        )}
-        {warn && <span className="sr-only"> (over the limit)</span>}
-      </dd>
-    </div>
   )
 }
 
