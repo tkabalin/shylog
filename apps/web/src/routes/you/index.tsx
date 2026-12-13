@@ -5,6 +5,7 @@ import {
   IconBackpack,
   IconCertificate,
   IconFlask,
+  IconLungs,
   IconServer,
   IconTable,
   IconUser,
@@ -69,6 +70,7 @@ const tools = [
   { to: "/you/packing", icon: IconBackpack, label: "Packing list" },
   { to: "/you/best-mix", icon: IconFlask, label: "Best nitrox mix" },
   { to: "/you/ndl", icon: IconTable, label: "NDL table" },
+  { to: "/you/sac", icon: IconLungs, label: "SAC calculator" },
 ] as const
 
 const deletedCount = (log: LogView) =>
@@ -143,8 +145,8 @@ function YouPage() {
             log arrives. */}
         <DiverCard settings={log?.settings} cards={log?.cards} />
 
-        {/* Drawn before the first sync too: the two planning tools work
-            on the phone alone, offline included. */}
+        {/* Drawn before the first sync too: the planning tools work on
+            the phone alone, offline included. */}
         <Section title="Tools">
           {tools.map(({ to, icon, label }) => (
             <Link

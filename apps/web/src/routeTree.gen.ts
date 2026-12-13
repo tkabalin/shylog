@@ -28,6 +28,7 @@ import { Route as YouCertificationsRouteRouteImport } from './routes/you/certifi
 import { Route as YouDeletedRouteImport } from './routes/you/deleted'
 import { Route as YouNdlRouteImport } from './routes/you/ndl'
 import { Route as YouPackingRouteImport } from './routes/you/packing'
+import { Route as YouSacRouteImport } from './routes/you/sac'
 import { Route as DiveDiveIdProfileRouteImport } from './routes/dive/$diveId.profile'
 import { Route as DiveDiveIdEditRouteImport } from './routes/dive/$diveId_.edit'
 import { Route as DiveDraftDraftIdRouteImport } from './routes/dive/draft.$draftId'
@@ -134,6 +135,11 @@ const YouPackingRoute = YouPackingRouteImport.update({
   path: '/you/packing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const YouSacRoute = YouSacRouteImport.update({
+  id: '/you/sac',
+  path: '/you/sac',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DiveDiveIdProfileRoute = DiveDiveIdProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -203,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/you/deleted': typeof YouDeletedRoute
   '/you/ndl': typeof YouNdlRoute
   '/you/packing': typeof YouPackingRoute
+  '/you/sac': typeof YouSacRoute
   '/import/': typeof ImportIndexRoute
   '/you/': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
@@ -234,6 +241,7 @@ export interface FileRoutesByTo {
   '/you/deleted': typeof YouDeletedRoute
   '/you/ndl': typeof YouNdlRoute
   '/you/packing': typeof YouPackingRoute
+  '/you/sac': typeof YouSacRoute
   '/import': typeof ImportIndexRoute
   '/you': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
@@ -266,6 +274,7 @@ export interface FileRoutesById {
   '/you/deleted': typeof YouDeletedRoute
   '/you/ndl': typeof YouNdlRoute
   '/you/packing': typeof YouPackingRoute
+  '/you/sac': typeof YouSacRoute
   '/import/': typeof ImportIndexRoute
   '/you/': typeof YouIndexRoute
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
@@ -299,6 +308,7 @@ export interface FileRouteTypes {
     | '/you/deleted'
     | '/you/ndl'
     | '/you/packing'
+    | '/you/sac'
     | '/import/'
     | '/you/'
     | '/dive/$diveId/profile'
@@ -330,6 +340,7 @@ export interface FileRouteTypes {
     | '/you/deleted'
     | '/you/ndl'
     | '/you/packing'
+    | '/you/sac'
     | '/import'
     | '/you'
     | '/dive/$diveId/profile'
@@ -361,6 +372,7 @@ export interface FileRouteTypes {
     | '/you/deleted'
     | '/you/ndl'
     | '/you/packing'
+    | '/you/sac'
     | '/import/'
     | '/you/'
     | '/dive/$diveId/profile'
@@ -393,6 +405,7 @@ export interface RootRouteChildren {
   YouDeletedRoute: typeof YouDeletedRoute
   YouNdlRoute: typeof YouNdlRoute
   YouPackingRoute: typeof YouPackingRoute
+  YouSacRoute: typeof YouSacRoute
   ImportIndexRoute: typeof ImportIndexRoute
   YouIndexRoute: typeof YouIndexRoute
   DiveDiveIdEditRoute: typeof DiveDiveIdEditRoute
@@ -540,6 +553,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof YouPackingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/you/sac': {
+      id: '/you/sac'
+      path: '/you/sac'
+      fullPath: '/you/sac'
+      preLoaderRoute: typeof YouSacRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dive/$diveId/profile': {
       id: '/dive/$diveId/profile'
       path: '/profile'
@@ -657,6 +677,7 @@ const rootRouteChildren: RootRouteChildren = {
   YouDeletedRoute: YouDeletedRoute,
   YouNdlRoute: YouNdlRoute,
   YouPackingRoute: YouPackingRoute,
+  YouSacRoute: YouSacRoute,
   ImportIndexRoute: ImportIndexRoute,
   YouIndexRoute: YouIndexRoute,
   DiveDiveIdEditRoute: DiveDiveIdEditRoute,

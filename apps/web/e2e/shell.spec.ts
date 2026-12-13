@@ -543,6 +543,11 @@ test.describe("at desktop width", () => {
       // 36rem, less the column's 1rem sides.
       expect(box.width).toBeCloseTo(544, 0)
     }
+    await page.goto("/you/sac")
+    const crumbs = page.getByRole("navigation", { name: "breadcrumb" })
+    await expect(crumbs).toContainText("SAC calculator")
+    const gas = (await page.getByRole("region", { name: "Gas" }).boundingBox())!
+    expect(gas.width).toBeCloseTo(544, 0)
   })
 
   test("edits the packing list from header buttons, asking before leaving with changes", async ({

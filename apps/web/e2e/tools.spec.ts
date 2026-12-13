@@ -94,3 +94,55 @@ test("NDL table moves the MOD line with the mix, and Back returns to You", async
   await page.goBack()
   await expect(page).toHaveURL("/you")
 })
+
+// A calculated figure's value by its term, as screen readers pair them.
+const figure = (page: Page, term: string) =>
+  page
+    .locator("dl > div")
+    .filter({ has: page.locator("dt", { hasText: term }) })
+    .locator("dd")
+
+test("SAC calculator works each figure out once its inputs are in, and keeps nothing", async ({
+  page,
+}) => {
+  await page.goto("/you")
+  await page.getByRole("link", { name: /SAC calculator/ }).click()
+  await expect(page).toHaveURL("/you/sac")
+  const rate = page.getByRole("region", { name: "SAC rate" }).locator("p")
+  await expect(rate).toHaveText("—L/min")
+
+  // Core's hand-worked dive: 12 L, 200 → 60 bar, 45 min at 19.8 m. The gas
+  // used needs nothing more, while the rates wait for the dive.
+  await page.getByLabel("Cylinder").fill("12")
+  await page.locator("#sac-startPressure").fill("200")
+  await page.locator("#sac-endPressure").fill("60")
+  await expect(figure(page, "Gas used")).toHaveText("1,570L")
+  await expect(figure(page, "Pressure rate")).toHaveText("—")
+  await page.getByLabel("Duration").fill("45")
+  await page.getByLabel("Average depth").fill("19,8")
+  await expect(rate).toHaveText("11.7L/min")
+  await expect(figure(page, "Pressure rate")).toHaveText("1.05bar/min")
+
+  await page.getByRole("button", { name: "Fresh" }).click()
+  await expect(rate).toHaveText("12.0L/min")
+  // On nitrox the gas waits for its oxygen, as the dive form's SAC does.
+  await page.getByLabel("Nitrox").click()
+  await expect(rate).toHaveText("—L/min")
+  await expect(figure(page, "Pressure rate")).toHaveText("1.07bar/min")
+  await page.getByLabel("Oxygen").fill("32")
+  await expect(rate).toHaveText("12.1L/min")
+
+  // A problem shows once its field is left, not while it's typed.
+  const end = page.locator("#sac-endPressure")
+  await end.fill("210")
+  await expect(rate).toHaveText("—L/min")
+  await expect(page.getByText("Above the start pressure")).toHaveCount(0)
+  await end.blur()
+  await expect(page.getByText("Above the start pressure")).toBeVisible()
+
+  // Pushed from You, so Back returns there, and coming back starts blank.
+  await page.goBack()
+  await expect(page).toHaveURL("/you")
+  await page.getByRole("link", { name: /SAC calculator/ }).click()
+  await expect(page.getByLabel("Cylinder")).toHaveValue("")
+})
