@@ -4,6 +4,8 @@ import { fixtureDive } from "../../test/fixture.ts"
 import { underwater } from "./average-depth.ts"
 import {
   diveSacRate,
+  gasUsed,
+  pressureSacRate,
   sacDurationAndDepth,
   sacRate,
   storedSampleFigures,
@@ -114,6 +116,70 @@ describe("sacRate", () => {
     const longer = sacRate({ ...handWorked, duration: 3600 }, salt)!
     expect(deeper).toBeLessThan(11.724)
     expect(longer).toBeLessThan(11.724)
+  })
+})
+
+describe("gasUsed", () => {
+  it("is the litres sacRate divides, to the millilitre", () => {
+    // The two gas volumes above: 2 287 171 − 717 486 ml.
+    expect(gasUsed(handWorked)).toBe(1569.685)
+    // EAN32 compresses less than air, so the same drop holds more gas.
+    expect(gasUsed({ ...handWorked, oxygen: 320 })).toBe(1591.917)
+  })
+
+  it("needs the start pressure above the end pressure", () => {
+    expect(gasUsed({ ...handWorked, endPressure: 200 })).toBeNull()
+    expect(gasUsed({ ...handWorked, endPressure: 210 })).toBeNull()
+  })
+
+  it("needs the cylinder, both pressures and the gas", () => {
+    for (const key of [
+      "startPressure",
+      "endPressure",
+      "cylinderVolume",
+      "oxygen",
+    ] as const) {
+      expect(gasUsed({ ...handWorked, [key]: null }), key).toBeNull()
+    }
+  })
+})
+
+describe("pressureSacRate", () => {
+  it("scales the gauge's drop to the surface, to the mbar", () => {
+    // 140 000 mbar over 3014 / 1013 atm and 45 min is 1045.6 mbar/min.
+    expect(pressureSacRate(handWorked, salt)).toBe(1.046)
+    // 2955 mbar at 19.8 m in fresh water.
+    expect(pressureSacRate(handWorked, fresh)).toBe(1.067)
+  })
+
+  it("takes the drop as read, with no compressibility", () => {
+    // sacRate over the 12 L cylinder is 0.977 bar/min, as a full cylinder
+    // holds less gas than its pressure suggests.
+    expect(sacRate(handWorked, salt)! / 12).toBeLessThan(0.98)
+  })
+
+  it("needs neither the cylinder nor the gas", () => {
+    const gauge = {
+      startPressure: 200,
+      endPressure: 60,
+      duration: 45 * 60,
+      averageDepth: 19.8,
+    }
+    expect(pressureSacRate(gauge, salt)).toBe(1.046)
+  })
+
+  it("needs a drop, a duration and an average depth", () => {
+    expect(
+      pressureSacRate({ ...handWorked, endPressure: 200 }, salt)
+    ).toBeNull()
+    expect(
+      pressureSacRate({ ...handWorked, startPressure: null }, salt)
+    ).toBeNull()
+    expect(
+      pressureSacRate({ ...handWorked, endPressure: null }, salt)
+    ).toBeNull()
+    expect(pressureSacRate({ ...handWorked, duration: 0 }, salt)).toBeNull()
+    expect(pressureSacRate({ ...handWorked, averageDepth: 0 }, salt)).toBeNull()
   })
 })
 

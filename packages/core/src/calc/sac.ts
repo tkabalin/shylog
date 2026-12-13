@@ -17,19 +17,21 @@ export interface SacInputs {
   averageDepth: number | null
 }
 
-// Litres per minute at the surface, to the ml, following Subsurface's
-// calculate_sac (core/divelist.cpp) with real-gas volumes; null when an
-// input is missing or no gas was used.
-export function sacRate(inputs: SacInputs, water: Water): number | null {
+// Litres of gas at 1 atm the cylinder gave, to the ml, as calculate_sac
+// counts them with real-gas volumes; null when an input is missing or no
+// gas was used.
+export function gasUsed(
+  inputs: Pick<
+    SacInputs,
+    "startPressure" | "endPressure" | "cylinderVolume" | "oxygen"
+  >
+): number | null {
   const { startPressure, endPressure, cylinderVolume, oxygen } = inputs
-  const { duration, averageDepth } = inputs
   if (
     startPressure == null ||
     endPressure == null ||
     cylinderVolume == null ||
-    oxygen == null ||
-    !duration ||
-    !averageDepth
+    oxygen == null
   )
     return null
   const start = lrint(startPressure * 1000)
@@ -40,9 +42,39 @@ export function sacRate(inputs: SacInputs, water: Water): number | null {
       gasVolume(cylinderVolume, end, oxygen)) /
     1000
   // A drop too small to change the whole-ml volumes, as calculate_airuse.
-  if (!used) return null
+  return used || null
+}
+
+// Litres per minute at the surface, to the ml, following Subsurface's
+// calculate_sac (core/divelist.cpp) with real-gas volumes; null when an
+// input is missing or no gas was used.
+export function sacRate(inputs: SacInputs, water: Water): number | null {
+  const { duration, averageDepth } = inputs
+  if (!duration || !averageDepth) return null
+  const used = gasUsed(inputs)
+  if (used == null) return null
   const atm = depthToMbar(toMillimetres(averageDepth), water) / standardPressure
   return lrint((((used / atm) * 60) / duration) * 1000) / 1000
+}
+
+// Bar per minute at the surface, to the mbar: the gauge's drop scaled as
+// sacRate scales litres. Shylog's own, for planning by the gauge on the same
+// cylinder, so it takes the drop as read, with no compressibility.
+export function pressureSacRate(
+  inputs: Pick<
+    SacInputs,
+    "startPressure" | "endPressure" | "duration" | "averageDepth"
+  >,
+  water: Water
+): number | null {
+  const { startPressure, endPressure, duration, averageDepth } = inputs
+  if (startPressure == null || endPressure == null) return null
+  if (!duration || !averageDepth) return null
+  const start = lrint(startPressure * 1000)
+  const end = lrint(endPressure * 1000)
+  if (start <= end) return null
+  const atm = depthToMbar(toMillimetres(averageDepth), water) / standardPressure
+  return lrint((((start - end) / atm) * 60) / duration) / 1000
 }
 
 // A hand-entered duration or average depth wins. Otherwise Subsurface's
