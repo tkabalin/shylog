@@ -39,34 +39,42 @@ test("downloads from the dive computer through the review @writes", async ({
   // so each step waits for the screen it lands on.
   await expect(page.getByRole("heading", { name: "Log" })).toBeAttached()
   await page.goto("/import")
-  await page.getByRole("button", { name: "Detect dive computer" }).click()
-  await expect(page.getByText("Suunto D4i", { exact: true })).toBeVisible()
-  await expect(page.getByText("Not downloaded yet")).toBeVisible()
-  // The new preview's waiting card never flashes before the review opens.
-  await page.evaluate(() => {
-    new MutationObserver(() => {
-      if (document.body.textContent?.includes("Import waiting for review"))
-        document.body.dataset.flashed = ""
-    }).observe(document.body, { childList: true, subtree: true })
-  })
+  // No watch remembered yet, so it isn't named.
+  await expect(page.getByText("Download from your dive computer")).toBeVisible()
   await page.getByRole("button", { name: "Download dives" }).click()
   // The bar shows how much of the watch has been read.
   await expect(
-    page.getByRole("progressbar", { name: "Reading your D4i" })
+    page.getByRole("progressbar", { name: /^Reading your / })
   ).toHaveAttribute("aria-valuenow", /^\d+$/)
 
   // The stand-in reads 69 dives at 30 ms each, then parses each in a process
   // of its own, which takes a loaded CI runner past the 5 s default.
-  await expect(page).toHaveURL(/\/import\/review$/, { timeout: 30_000 })
-  await expect(page.locator("body")).not.toHaveAttribute("data-flashed")
-  const importDives = page.getByRole("button", { name: /^Import \d+ dives$/ })
+  const sheet = page.getByRole("dialog", { name: /dives ready$/ })
+  await expect(sheet).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/\/import$/)
+  const importDives = sheet.getByRole("button", { name: /^Import \d+ dives$/ })
   await expect(importDives).toBeVisible()
-  // The review replaced Import, as an upload's does, so back leaves both.
+  // The sheet adds no history entry, so back leaves Import.
   await page.goBack()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole("heading", { name: "Log" })).toBeAttached()
+  // Import shows the waiting review's peek, and the download is hidden.
   await page.goto("/import")
-  await page.getByRole("link", { name: /Import waiting for review/ }).click()
+  await expect(
+    page.getByRole("button", { name: "Download dives" })
+  ).toHaveCount(0)
+  // A file chosen now asks before it replaces the waiting review.
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "other.uddf",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("<uddf/>"),
+  })
+  const replace = page.getByRole("alertdialog", {
+    name: "Replace the waiting import?",
+  })
+  await replace.getByRole("button", { name: "Keep it" }).click()
+  await expect(replace).toHaveCount(0)
+  await page.getByRole("button", { name: "Review" }).click()
   await importDives.click()
   await expect(page).toHaveURL(/\/import\/done$/)
   await expect(
@@ -76,7 +84,6 @@ test("downloads from the dive computer through the review @writes", async ({
   // The watch is remembered now, with when it was last downloaded.
   await page.goto("/import")
   await expect(page.getByText("Download from your D4i")).toBeVisible()
-  await page.getByRole("button", { name: "Detect dive computer" }).click()
   await expect(page.getByText(/^Last downloaded /)).toBeVisible()
   await page.goto("/you")
   await expect(page.getByText(/^Last downloaded /)).toBeVisible()

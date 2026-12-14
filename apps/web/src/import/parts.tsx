@@ -1,14 +1,6 @@
 import type { ReactNode } from "react"
-import type { ComputerDive, ImportSummary } from "@shylog/core"
-import {
-  IconArrowBarToDown,
-  IconCheck,
-  IconClock,
-  IconFilePlus,
-  IconPlayerSkipForward,
-  IconPlugConnected,
-  IconSwimming,
-} from "@tabler/icons-react"
+import type { ComputerDive } from "@shylog/core"
+import { IconArrowBarToDown, IconCheck, IconClock } from "@tabler/icons-react"
 import { cn } from "cn"
 
 import { Card } from "@/components/ui/card"
@@ -139,81 +131,60 @@ export function Radio({ on }: { on: boolean }) {
   )
 }
 
-function SummaryRow({
-  icon: RowIcon,
-  label,
-  value,
-  muted,
-}: {
+// One outcome of an import, as the review sheet and Done list them: its
+// count in bold, then what happens to those dives. A muted one never goes
+// into the log; a warning one needs a look.
+export interface Outcome {
+  key: string
   icon: Icon
-  label: string
-  value: number
+  count: number
+  text: string
+  sub?: string
   muted?: boolean
-}) {
-  return (
-    <div className="flex min-h-12 items-center gap-3 px-4 py-2 text-[15px]">
-      <RowIcon
-        aria-hidden
-        className={cn(
-          "size-4.5 shrink-0 stroke-[1.9]",
-          muted ? "text-muted-foreground" : "text-primary"
-        )}
-      />
-      <dt className={cn("flex-1", muted && "text-muted-foreground")}>
-        {label}
-      </dt>
-      <dd
-        className={cn(
-          "m-0 font-medium tabular-nums",
-          muted && "text-muted-foreground"
-        )}
-      >
-        {value}
-      </dd>
-    </div>
-  )
+  warn?: boolean
 }
 
-// What an import did, as ImportDoneHifi lists it; included left-out dives
-// only when there were any.
-export function SummaryRows({
-  summary,
+export function Outcomes({
+  items,
   className,
 }: {
-  summary: Omit<ImportSummary, "differing">
+  items: Outcome[]
   className?: string
 }) {
   return (
-    <dl className={cn("m-0 flex flex-col divide-y", className)}>
-      <SummaryRow
-        icon={IconPlugConnected}
-        label="Paired with your dives"
-        value={summary.paired}
-      />
-      <SummaryRow
-        icon={IconFilePlus}
-        label="Added as new dives"
-        value={summary.added}
-      />
-      {summary.included > 0 && (
-        <SummaryRow
-          icon={IconFilePlus}
-          label="Left-out dives included"
-          value={summary.included}
-        />
-      )}
-      <SummaryRow
-        icon={IconPlayerSkipForward}
-        label="Already imported, skipped"
-        value={summary.alreadyImported}
-        muted
-      />
-      <SummaryRow
-        icon={IconSwimming}
-        label="Left out"
-        value={summary.leftOut}
-        muted
-      />
-    </dl>
+    <ul className={cn("m-0 flex list-none flex-col gap-3 p-0", className)}>
+      {items.map(({ key, icon: RowIcon, count, text, sub, muted, warn }) => (
+        <li
+          key={key}
+          className={cn(
+            "flex items-start gap-2.5 text-base leading-6 tabular-nums",
+            muted && "text-muted-foreground"
+          )}
+        >
+          <RowIcon
+            aria-hidden
+            className={cn(
+              "mt-0.5 size-[19px] shrink-0 stroke-[1.8]",
+              warn ? "text-warn" : "text-muted-foreground"
+            )}
+          />
+          <span className="flex min-w-0 flex-col">
+            <span>
+              <span
+                className={cn("font-semibold", !muted && "text-foreground")}
+              >
+                {count}
+              </span>{" "}
+              {text}
+            </span>
+            {sub && (
+              <span className="text-[13px] leading-normal text-pretty text-muted-foreground">
+                {sub}
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -179,7 +179,7 @@ test.describe("at phone width", () => {
     await page.setViewportSize({ width: 390, height: 520 })
     await page.goto("/import")
     await expect(
-      page.getByRole("button", { name: "Detect dive computer" })
+      page.getByRole("button", { name: "Download dives" })
     ).toBeVisible()
     const nav = page.getByRole("navigation", { name: "Main" })
     const bar = page.locator(".bottom-bar")
@@ -566,13 +566,9 @@ test.describe("at desktop width", () => {
     await expect(page.getByRole("checkbox", { name: "BCD" })).toBeVisible()
   })
 
-  // On a stack of its own, as two detects at once would find the cable
-  // busy.
-  test("detects the dive computer on Import @writes", async ({ page }) => {
+  test("keeps Download dives under the watch on Import", async ({ page }) => {
     await page.goto("/import")
-    await page.getByRole("button", { name: "Detect dive computer" }).click()
-    await expect(page.getByText("Suunto D4i", { exact: true })).toBeVisible()
-    // With a mouse the buttons stay under the watch, with no bottom bar.
+    // With a mouse the button stays under the watch, with no bottom bar.
     const download = page.getByRole("button", { name: "Download dives" })
     await expect(download).toBeVisible()
     await expect(page.locator(".bottom-bar")).toHaveCount(0)

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { IconDeviceWatch } from "@tabler/icons-react"
-import { useNavigate } from "@tanstack/react-router"
+import { IconDeviceWatch, IconUpload } from "@tabler/icons-react"
 import { cn } from "cn"
 
 import d4i from "@/assets/dive-computers/d4i.webp"
@@ -8,16 +7,14 @@ import zoopNovo from "@/assets/dive-computers/zoop-novo.webp"
 import { Progress } from "@/components/progress"
 import { Button } from "@/components/ui/button"
 import {
-  ComputerError,
   computerProgress,
-  detectComputer,
-  downloadFromComputer,
+  downloadDives,
   loadDiveComputer,
   useDiveComputer,
-  type Detected,
+  type ComputerError,
 } from "@/data/dive-computer"
 import { computerName } from "@/dive/form/values"
-import { instant } from "@/format/dates"
+import { dayMonth, pad } from "@/format/dates"
 import { bigButton } from "@/import/parts"
 
 // The owner's own pictures of the two supported watches, on solid white,
@@ -27,24 +24,16 @@ const pictures: Record<string, string> = {
   "Suunto Zoop Novo": zoopNovo,
 }
 
-type Step =
-  | { kind: "idle" }
-  | { kind: "looking" }
-  | { kind: "found"; watch: Detected }
-  | { kind: "downloading"; watch: Detected; readAll: boolean }
-  | { kind: "nothingNew"; watch: Detected }
-  | { kind: "failed"; error: ComputerError; watch?: Detected }
-
 // What a failure says, as a title over the server's words.
-function failedTitle(error: ComputerError, watch?: Detected) {
+function failedTitle(error: ComputerError, name: string | null) {
   switch (error.reason) {
     case "noCable":
       return "No cable"
     case "noWatch":
       return "No dive computer answering"
     case "stopped":
-      return watch
-        ? `Your ${computerName(watch.model)} stopped answering`
+      return name
+        ? `Your ${name} stopped answering`
         : "Your dive computer stopped answering"
     case "unreachable":
       return "Couldn’t reach Shylog"
@@ -53,17 +42,37 @@ function failedTitle(error: ComputerError, watch?: Detected) {
     case "busy":
       return "The cable is in use"
     default:
-      return watch ? "The download failed" : "Couldn’t open your dive computer"
+      return "The download failed"
   }
 }
 
-const advice: Partial<Record<ComputerError["reason"], string>> = {
-  noCable: "Plug the cable into the server, then try again.",
-  busy: "Another download is reading the watch. Try again in a minute.",
-  noWatch: "Check the watch is seated in the cable and awake.",
-  stopped: "Check the watch is still seated in the cable.",
-  failed: "Check the watch is seated in the cable, then try again.",
-  unreachable: "Check your connection, then try again.",
+// When the watch was last downloaded, on the phone's clock: "today · 18:20",
+// "Sun 29 Nov · 18:20".
+export function downloadedAt(at: string, now = new Date()) {
+  const date = new Date(at)
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const day = localDate(date)
+  return `${day === localDate(now) ? "today" : dayMonth(day)} · ${time}`
+}
+
+// A server instant's day on the phone's clock, as a wall-clock date.
+export const localDate = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+
+// What to do about a failure, naming the watch where the app knows it.
+const advice = (
+  reason: ComputerError["reason"],
+  name: string | null
+): string | undefined => {
+  const watch = `the ${name ?? "watch"}`
+  return {
+    noCable: "Plug the cable into the server, then try again.",
+    busy: "Another download is reading the watch. Try again in a minute.",
+    noWatch: `Check ${watch} is seated in the cable and awake.`,
+    stopped: `Check ${watch} is still seated in the cable.`,
+    failed: `Check ${watch} is seated in the cable, then try again.`,
+    unreachable: "Check your connection, then try again.",
+  }[reason as string]
 }
 
 // Its picture on a white tile, or a watch icon for a model without one, in
@@ -102,35 +111,24 @@ function Picture({ model, muted }: { model: string | null; muted: boolean }) {
 }
 
 // The Import screen's dive computer (see Downloading from the dive computer
-// in the spec): nothing touches the watch until Detect, and a watch found
-// offers its download into the usual review. Hero and buttons come apart,
-// as a phone puts the buttons above the tab bar; null when downloading is off.
+// in the spec): Download dives opens the watch and reads it in one go, and
+// nothing touches the watch before the tap, as opening it holds the cable.
+// Hero and buttons come apart, as a phone puts the buttons above the tab
+// bar; null when downloading is off.
 export function useComputerDownload({
   connected,
   uploading,
-  onDownload,
+  waiting,
 }: {
   connected: boolean
   // A file being read, as the server takes one import at a time.
   uploading: boolean
-  // Told when a download starts and when it ends without a review, so
-  // the screen can hold its review banner as the new preview lands.
-  onDownload: (running: boolean) => void
+  // An import waiting for review, which a download would replace.
+  waiting: boolean
 }): { hero: ReactNode; actions: ReactNode } | null {
-  const { enabled, computer } = useDiveComputer()
-  const navigate = useNavigate()
-  const [step, setStep] = useState<Step>({ kind: "idle" })
+  const { enabled, computer, step } = useDiveComputer()
   const [read, setRead] = useState<number | null>(null)
   const slot = useRef<HTMLDivElement>(null)
-  // A download can end after the diver has left Import, which then
-  // shows its waiting card instead of pulling them into the review.
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
   // The button pressed gives way to the bar, or the bar to buttons, so
   // focus that fell to the page moves to whatever took its place.
   const shown = useRef(step.kind)
@@ -169,133 +167,93 @@ export function useComputerDownload({
 
   if (!enabled) return null
 
-  const detect = async () => {
-    setStep({ kind: "looking" })
-    try {
-      setStep({ kind: "found", watch: await detectComputer() })
-    } catch (error) {
-      setStep({ kind: "failed", error: error as ComputerError })
-    }
-  }
+  // The new preview opens the review sheet over Import (startReview).
+  const download = (readAll: boolean) => downloadDives(readAll)
 
-  const download = async (watch: Detected, readAll: boolean) => {
-    setStep({ kind: "downloading", watch, readAll })
-    onDownload(true)
-    try {
-      const preview = await downloadFromComputer(readAll)
-      if (preview) {
-        if (mounted.current)
-          await navigate({ to: "/import/review", replace: true })
-        return
-      }
-      // The download remembered the watch, so it can be read whole now.
-      setStep({ kind: "nothingNew", watch: { ...watch, known: true } })
-    } catch (error) {
-      setStep({ kind: "failed", error: error as ComputerError, watch })
-    }
-    onDownload(false)
-  }
-
-  const watch = "watch" in step ? step.watch : undefined
-  const name = watch ? computerName(watch.model) : null
-  const remembered = computer && computerName(computer.model)
+  const name = computer ? computerName(computer.model) : null
   const disabled = !connected || uploading
   // Greyed offline and while a file uploads.
   const offline =
     "disabled:bg-muted disabled:text-muted-foreground/60 disabled:opacity-100"
+  const downloadButton = (label: string) => (
+    <Button
+      size="lg"
+      disabled={disabled}
+      onClick={() => void download(false)}
+      className={cn("w-full", bigButton, offline)}
+    >
+      <IconUpload aria-hidden data-icon="inline-start" />
+      {label}
+    </Button>
+  )
+  const lastDownloaded =
+    computer?.lastDownloadAt &&
+    `Last downloaded ${downloadedAt(computer.lastDownloadAt)}`
 
   let title: string
   let detail: ReactNode
   let actions: ReactNode = null
   let progress: ReactNode = null
-  const detectButton = (label: string, outline = false) => (
-    <Button
-      size="lg"
-      variant={outline ? "outline" : "default"}
-      disabled={disabled}
-      onClick={() => void detect()}
-      className={cn("w-full", bigButton, offline)}
-    >
-      {label}
-    </Button>
-  )
-  // Reading every dive again, for a dive skipped in an earlier review.
-  const readAll = (found: Detected) =>
-    found.known && (
-      <Button
-        variant="ghost"
-        disabled={disabled}
-        onClick={() => void download(found, true)}
-        // Sized as the app's other ghost buttons under a primary one.
-        className={cn(
-          "w-full text-primary disabled:text-muted-foreground/60 disabled:opacity-100",
-          bigButton
-        )}
-      >
-        Read every dive again
-      </Button>
-    )
-
   switch (step.kind) {
     case "idle":
-      title = remembered
-        ? `Download from your ${remembered}`
-        : "Download from your dive computer"
-      detail = `Put ${remembered ? `your ${remembered}` : "it"} on the server’s cable.`
-      actions = detectButton("Detect dive computer")
-      break
-    case "looking":
-      title = "Looking for your dive computer"
-      detail = "Opening it on the server’s cable"
-      progress = <Progress label="Looking for your dive computer" />
-      break
-    case "found":
-      title = step.watch.other ? "Another dive computer" : step.watch.model
-      detail = step.watch.other
-        ? `This ${name} isn’t the ${remembered ?? "watch"} this log downloads from. To use it, forget your ${remembered ?? "watch"} on the You tab.`
-        : step.watch.lastDownloadAt
-          ? `Last downloaded ${instant(step.watch.lastDownloadAt)}`
-          : // Remembered, from a download whose dives weren't imported.
-            step.watch.known
+      // While an import waits, the watch is named as the tab's subject;
+      // a download would replace the import, so it isn't offered.
+      title = waiting
+        ? (name ?? "Your dive computer")
+        : `Download from your ${name ?? "dive computer"}`
+      // While its first import waits, "nothing imported yet" read as if the
+      // waiting dives had gone missing.
+      detail =
+        lastDownloaded ||
+        (waiting
+          ? null
+          : name
             ? "Nothing imported from it yet"
-            : "Not downloaded yet"
-      actions = step.watch.other ? (
-        detectButton("Detect again", true)
-      ) : (
-        <>
-          <Button
-            size="lg"
-            disabled={disabled}
-            onClick={() => void download(step.watch, false)}
-            className={cn("w-full", bigButton, offline)}
-          >
-            Download dives
-          </Button>
-          {readAll(step.watch)}
-        </>
-      )
+            : "Put it on the server’s cable.")
+      actions = !waiting && downloadButton("Download dives")
       break
-    case "downloading":
-      title = `Reading your ${name}`
-      detail = step.readAll
-        ? "Every dive on it, which takes up to half a minute"
-        : "Reading, then matching its dives with your log"
-      progress = <Progress label={`Reading your ${name}`} value={read} />
+    case "downloading": {
+      // Opening the watch has no progress to show; reading it does.
+      const looking = read == null
+      const subject = name ? `your ${name}` : "your dive computer"
+      title = looking ? `Looking for ${subject}` : `Reading ${subject}`
+      detail = looking
+        ? "Opening it on the server’s cable"
+        : step.readAll
+          ? "Every dive on it, which takes up to half a minute"
+          : "Reading, then matching its dives with your log"
+      progress = <Progress label={title} value={looking ? null : read} />
       break
+    }
     case "nothingNew":
       title = "No new dives"
-      detail = `Your ${name} has nothing new since your last download.`
+      detail = computer?.lastDownloadAt
+        ? `Your ${name ?? "dive computer"} has nothing new since ${dayMonth(localDate(new Date(computer.lastDownloadAt)))}.`
+        : `Your ${name ?? "dive computer"} has nothing new since your last download.`
+      // Reading every dive again, for a dive skipped in an earlier review,
+      // lives only here, where it helps.
       actions = (
         <>
-          {detectButton("Detect again", true)}
-          {readAll(step.watch)}
+          {downloadButton("Download dives")}
+          <Button
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => void download(true)}
+            // Sized as the app's other ghost buttons under a primary one.
+            className={cn(
+              "w-full text-primary disabled:text-muted-foreground/60 disabled:opacity-100",
+              bigButton
+            )}
+          >
+            Read every dive again
+          </Button>
         </>
       )
       break
     case "failed":
-      title = failedTitle(step.error, step.watch)
-      detail = advice[step.error.reason] ?? step.error.message
-      actions = detectButton("Try again")
+      title = failedTitle(step.error, name)
+      detail = advice(step.error.reason, name) ?? step.error.message
+      actions = downloadButton("Try again")
       break
   }
 
@@ -305,10 +263,9 @@ export function useComputerDownload({
         aria-live="polite"
         className="flex flex-col items-center gap-4 px-1 text-center"
       >
-        {/* The remembered watch until Detect says which is on the cable. */}
         <Picture
-          model={watch?.model ?? computer?.model ?? null}
-          muted={!connected}
+          model={computer?.model ?? null}
+          muted={!connected || step.kind === "failed"}
         />
         <span className="flex flex-col gap-1">
           <span className="text-[22px] font-semibold tracking-[-0.02em] text-balance">
@@ -323,7 +280,7 @@ export function useComputerDownload({
     // The bar stands where the buttons were while the watch is read, at a
     // button's height, so the screen and the phone's bar stay put; each
     // step's content fades in. A phone keeps the primary button lowest.
-    actions: (
+    actions: (progress || actions) && (
       <div
         key={step.kind}
         ref={slot}

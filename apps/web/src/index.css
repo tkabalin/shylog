@@ -302,6 +302,12 @@
   }
 }
 
+/* Under the import review's peek the tab bar takes the sheet's colour,
+   so the two read as one piece. */
+:root[data-import-peek] .bottom-nav {
+  background-color: var(--popover);
+}
+
 @keyframes bottom-nav-edge {
   from {
     opacity: 1;

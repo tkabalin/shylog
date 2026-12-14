@@ -228,7 +228,7 @@ COMPOSE_FILE=compose.yml:compose.dive-computer.yml
 SHYLOG_DC_GID=<the suunto group's id>
 ```
 
-`compose.dive-computer.yml` lets the app open the cable: it sees the host's `/dev` at `/host/dev` (without its submounts, needing Docker Engine 25 and Compose 2.26 or later; check with `docker version` and `docker compose version`), may open USB serial devices, and joins the `suunto` group. Without it, Import offers only the upload and the instance can't reach the cable. With several instances on one server, add it to each one that should download: they share the one cable, each remembers the first watch it downloads from and refuses another, and Forget on You clears that for a new watch. One downloads at a time: while one instance reads the watch, another's Detect says the cable is busy.
+`compose.dive-computer.yml` lets the app open the cable: it sees the host's `/dev` at `/host/dev` (without its submounts, needing Docker Engine 25 and Compose 2.26 or later; check with `docker version` and `docker compose version`), may open USB serial devices, and joins the `suunto` group. Without it, Import offers only the upload and the instance can't reach the cable. With several instances on one server, add it to each one that should download: they share the one cable, each remembers the first watch it downloads from and refuses another, and Forget on You clears that for a new watch. One downloads at a time: while one instance reads the watch, another's download says the cable is busy.
 
 The cable can be plugged in and out while the containers run, so there is nothing to restart.
 

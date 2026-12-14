@@ -1,11 +1,14 @@
 import type { ComputerDive, ImportPreview } from "@shylog/core"
 import { describe, expect, it } from "vitest"
 
+import type { Dive } from "@/data/db"
+
 import {
+  answerOf,
   applyRequest,
   carryOver,
+  choicesOf,
   choose,
-  chooseFor,
   clockDay,
   entries,
   firstDayToCheck,
@@ -16,6 +19,7 @@ import {
   partsOf,
   pairWarning,
   review,
+  sameDives,
   stepOffset,
   yourComputer,
 } from "./review"
@@ -141,13 +145,104 @@ describe("the review as proposed", () => {
       add: ["c3", "c4"],
       include: [],
       adopt: [],
+      adoptFor: {},
     })
   })
 
-  it("sends the values to take from the computer, water as both ends", () => {
-    expect(
-      applyRequest(preview, {}, ["maxDepth", "water", "gas"]).adopt
-    ).toEqual(["maxDepth", "minTemperature", "maxTemperature", "oxygen"])
+  it("sends the figures to take dive by dive, only where they differ", () => {
+    // dive-1 is a metre deeper and cooler than c1; dive-2 matches c2.
+    const log = new Map([
+      [
+        "dive-1",
+        {
+          startTime: "2026-07-25T09:14:00",
+          duration: 2700,
+          maxDepth: 19,
+          averageDepth: 11,
+          minTemperature: 18,
+          maxTemperature: 22,
+          nitrox: false,
+        } as Dive,
+      ],
+      [
+        "dive-2",
+        {
+          startTime: "2026-07-25T12:40:00",
+          duration: 2700,
+          maxDepth: 18,
+          nitrox: false,
+        } as Dive,
+      ],
+    ])
+    const figures = {
+      adopt: ["maxDepth" as const, "water" as const],
+      picks: {},
+    }
+    expect(applyRequest(preview, {}, figures, log).adoptFor).toEqual({
+      "dive-1": ["maxDepth", "minTemperature", "maxTemperature"],
+    })
+    // Kept on dive-1 alone.
+    const kept = { ...figures, picks: { "dive-1": { maxDepth: false } } }
+    expect(applyRequest(preview, {}, kept, log).adoptFor).toEqual({
+      "dive-1": ["minTemperature", "maxTemperature"],
+    })
+  })
+})
+
+describe("Same dive? questions", () => {
+  it("asks about an unpaired hand dive and the day's new computer dive", () => {
+    expect(sameDives(preview, hands)).toEqual([
+      // 08:50 against the 11:35 dive; the freedive and blip aren't asked.
+      { diveId: "dive-3", ref: "c4", gap: 165 * 60 },
+    ])
+  })
+
+  it("doesn't ask about a dive that already has a profile", () => {
+    const profiled = new Map<
+      string,
+      { startTime: string; sparkline?: number[] }
+    >([
+      ...hands,
+      ["dive-3", { startTime: "2026-07-26T08:50:00", sparkline: [1, 2] }],
+    ])
+    expect(sameDives(preview, profiled)).toEqual([])
+  })
+
+  it("asks each dive once, the closest pair first", () => {
+    const busy: ImportPreview = {
+      ...preview,
+      newDives: [...preview.newDives, computer("c6", "2026-07-26T09:20:00")],
+      unpaired: [
+        ...preview.unpaired,
+        { diveId: "dive-4", day: "2026-07-26", nearestStartGap: 0 },
+      ],
+    }
+    const more = new Map([
+      ...hands,
+      ["dive-4", { startTime: "2026-07-26T11:00:00" }],
+    ])
+    expect(sameDives(busy, more)).toEqual([
+      { diveId: "dive-4", ref: "c4", gap: 35 * 60 },
+      { diveId: "dive-3", ref: "c6", gap: 30 * 60 },
+    ])
+  })
+
+  it("follows the answer, and is open again once undone", () => {
+    const [question] = sameDives(preview, hands)
+    const answer = (
+      overrides: Record<string, never> | ReturnType<typeof choose>
+    ) => answerOf(question, overrides, choicesOf(preview, overrides))
+    expect(answer({})).toBe("open")
+    const paired = choose(preview, {}, "c4", { kind: "pair", diveId: "dive-3" })
+    expect(answer(paired)).toBe("paired")
+    expect(answer(choose(preview, {}, "c4", { kind: "add" }))).toBe("apart")
+    // Settled elsewhere, the dive paired with another computer dive or the
+    // computer dive paired with another of yours, it no longer asks.
+    const other = choose(preview, {}, "c3", { kind: "pair", diveId: "dive-3" })
+    expect(answer(other)).toBe("moot")
+    const moved = choose(preview, {}, "c4", { kind: "pair", diveId: "dive-1" })
+    expect(answer(moved)).toBe("moot")
+    expect(answer(choose(preview, {}, "c4", { kind: "skip" }))).toBe("moot")
   })
 })
 
@@ -187,16 +282,14 @@ describe("changing the review", () => {
     })
   })
 
-  it("pairs a hand dive from its own screen, or leaves it unpaired", () => {
-    const paired = chooseFor(preview, {}, "dive-3", "c4")
+  it("pairs an unpaired hand dive, or unpairs one by adding its dive", () => {
+    const paired = choose(preview, {}, "c4", { kind: "pair", diveId: "dive-3" })
     expect(review(preview, paired, hands).notPaired).toEqual([])
-    const unpaired = chooseFor(preview, {}, "dive-1", null)
+    const unpaired = choose(preview, {}, "c1", { kind: "add" })
     expect(
       review(preview, unpaired, hands).notPaired.map((h) => h.diveId)
     ).toEqual(["dive-3", "dive-1"])
     expect(applyRequest(preview, unpaired).add).toContain("c1")
-    // Nothing to undo for a dive that isn't paired.
-    expect(chooseFor(preview, {}, "dive-3", null)).toEqual({})
   })
 
   it("leaves a paired dive under five minutes out once unpaired", () => {
@@ -211,7 +304,8 @@ describe("changing the review", () => {
         },
       ],
     }
-    const overrides = chooseFor(blip, {}, "dive-1", null)
+    // Another computer dive takes its hand dive.
+    const overrides = choose(blip, {}, "c3", { kind: "pair", diveId: "dive-1" })
     expect(review(blip, overrides, hands).leftOut[0]).toMatchObject({
       entry: { reason: "short" },
       included: false,
@@ -295,8 +389,11 @@ describe("the clock sheet", () => {
       "2026-07-26"
     )
     // The 25th is the only day left with an unpaired dive.
-    const settled = chooseFor(preview, {}, "dive-3", "c4")
-    const older = chooseFor(preview, settled, "dive-1", null)
+    const settled = choose(preview, {}, "c4", {
+      kind: "pair",
+      diveId: "dive-3",
+    })
+    const older = choose(preview, settled, "c1", { kind: "add" })
     expect(firstDayToCheck(preview, review(preview, older, hands))).toBe(
       "2026-07-25"
     )
@@ -323,17 +420,15 @@ describe("a pairing made by hand", () => {
   it("warns across days", () => {
     expect(
       pairWarning(entry, { ...hand, startTime: "2026-07-24T09:12:00" })
-    ).toBe("These are on different days. Your values are kept either way.")
+    ).toBe("These are on different days.")
   })
 
   it("warns when the dives fail the same-dive test", () => {
     expect(
       pairWarning(entry, { ...hand, startTime: "2026-07-25T12:38:00" })
-    ).toBe(
-      "These start 3 h 24 min apart and look like different dives. Your values are kept either way."
-    )
+    ).toBe("These start 3 h 24 min apart and look like different dives.")
     expect(pairWarning(entry, { ...hand, maxDepth: 30 })).toBe(
-      "These look like different dives. Your values are kept either way."
+      "These look like different dives."
     )
   })
 
@@ -374,16 +469,12 @@ describe("a dive the watch split", () => {
     ])
   })
 
-  it("takes the dive over from its own screen, and unpairs every part", () => {
+  it("takes the dive over alone, as Pair this part alone does", () => {
     const joined = choose(split, {}, "c5", { kind: "pair", diveId: "dive-1" })
-    const replaced = chooseFor(split, joined, "dive-1", "c5")
+    const alone = { kind: "pair", diveId: "dive-1" } as const
+    const replaced = choose(split, joined, "c5", alone, false)
     expect(partsOf(split, replaced, "dive-1")).toEqual(["c5"])
     expect(applyRequest(split, replaced).add).toContain("c1")
-    const unpaired = chooseFor(split, joined, "dive-1", null)
-    expect(partsOf(split, unpaired, "dive-1")).toEqual([])
-    expect(applyRequest(split, unpaired).add).toEqual(
-      expect.arrayContaining(["c1", "c5"])
-    )
   })
 
   it("only joins dives within 30 minutes on one computer", () => {

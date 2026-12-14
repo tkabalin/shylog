@@ -8,23 +8,14 @@ import { reasonIn, send } from "./upload"
 
 // The watch on the home server's cable (see Downloading from the dive
 // computer in the spec): whether this instance downloads at all, the watch
-// it remembers, and what Detect found.
+// it remembers, and how a download went.
 
 export interface Remembered {
   model: string
   lastDownloadAt: string | null
 }
 
-export interface Detected {
-  model: string
-  // This log's own watch, and when it was last downloaded.
-  known: boolean
-  // A watch other than the one this log downloads from.
-  other: boolean
-  lastDownloadAt: string | null
-}
-
-// Why a detect or download failed, as the server says, so the screen can
+// Why a download failed, as the server says, so the screen can
 // show each its own way.
 export type Failure =
   | "noCable"
@@ -45,10 +36,21 @@ export class ComputerError extends Error {
   }
 }
 
+// Where a download is, kept here rather than on Import, so leaving the
+// screen mid-read and coming back finds it still running.
+export type DownloadStep =
+  | { kind: "idle" }
+  | { kind: "downloading"; readAll: boolean }
+  | { kind: "nothingNew" }
+  | { kind: "failed"; error: ComputerError }
+
 interface State {
   enabled: boolean
   computer: Remembered | null
+  step: DownloadStep
 }
+
+const idle: DownloadStep = { kind: "idle" }
 
 // The last answer is kept on the phone, so Import lays out its card from
 // the first frame, rather than moving Choose file when it arrives, and
@@ -59,12 +61,12 @@ function stored(): State {
   try {
     const found = JSON.parse(
       localStorage.getItem(storageKey) ?? "null"
-    ) as State | null
-    if (found) return found
+    ) as Omit<State, "step"> | null
+    if (found) return { ...found, step: idle }
   } catch {
     // Storage turned off: the card waits for the server.
   }
-  return { enabled: false, computer: null }
+  return { enabled: false, computer: null, step: idle }
 }
 
 let state: State = stored()
@@ -73,7 +75,8 @@ const listeners = new Set<() => void>()
 function set(next: State) {
   state = next
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next))
+    const { enabled, computer } = next
+    localStorage.setItem(storageKey, JSON.stringify({ enabled, computer }))
   } catch {
     // As above.
   }
@@ -104,16 +107,7 @@ async function failure(res: Response | undefined) {
 export async function loadDiveComputer(fetch?: typeof globalThis.fetch) {
   const res = await send(() => apiClient(fetch).api["dive-computer"].$get())
   if (!res?.ok) return
-  set((await res.json()) as State)
-}
-
-// `POST /api/dive-computer/detect`: opens the watch for its model.
-export async function detectComputer(fetch?: typeof globalThis.fetch) {
-  const res = await send(() =>
-    apiClient(fetch).api["dive-computer"].detect.$post()
-  )
-  if (!res?.ok) throw await failure(res)
-  return (await res.json()) as Detected
+  set({ ...state, ...((await res.json()) as Omit<State, "step">) })
 }
 
 // `GET /api/dive-computer/progress`: how much of the watch the running
@@ -150,6 +144,25 @@ export async function downloadFromComputer(
       .catch(() => {})
   await loadDiveComputer(fetch)
   return preview
+}
+
+// Download dives, one at a time: the step says how it went.
+export async function downloadDives(readAll: boolean) {
+  if (state.step.kind === "downloading") return
+  set({ ...state, step: { kind: "downloading", readAll } })
+  try {
+    const preview = await downloadFromComputer(readAll)
+    set({ ...state, step: preview ? idle : { kind: "nothingNew" } })
+  } catch (error) {
+    set({ ...state, step: { kind: "failed", error: error as ComputerError } })
+  }
+}
+
+// A new review from a file: an earlier download's No new dives or failure
+// no longer stands over it, nor over Import once it is done.
+export function settleDownload() {
+  if (state.step.kind !== "idle" && state.step.kind !== "downloading")
+    set({ ...state, step: idle })
 }
 
 // `DELETE /api/dive-computer`, for a new watch.
