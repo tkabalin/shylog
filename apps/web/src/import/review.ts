@@ -313,6 +313,7 @@ export function applyRequest(
     add: [],
     include: [],
     adopt: adopt.flatMap((key) => keyFields[key]),
+    adoptFor: {},
   }
   const all = entries(preview)
   for (const [ref, choice] of choicesOf(preview, overrides)) {

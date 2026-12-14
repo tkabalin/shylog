@@ -39,6 +39,7 @@ const proposed = (preview: ImportPreview): ImportApplyRequest => ({
   add: preview.newDives.map((dive) => dive.ref),
   include: [],
   adopt: [],
+  adoptFor: {},
 })
 const all = (db: Db, sql: string, ...params: unknown[]) =>
   db.prepare(sql).all(...params) as Record<string, unknown>[]

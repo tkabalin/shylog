@@ -37,6 +37,7 @@ const proposed = (preview: ImportPreview): ImportApplyRequest => ({
   add: preview.newDives.map((dive) => dive.ref),
   include: [],
   adopt: [],
+  adoptFor: {},
 })
 
 const refOf = (n: number) => fixture(n).ref
@@ -126,6 +127,7 @@ describe("applyImport on the D4i export", { timeout: 20_000 }, () => {
       leftOut: 29,
       included: 1,
       differing: ["dive-63"],
+      adopted: {},
     })
   })
 
@@ -551,6 +553,7 @@ describe("applyImport of 120 dives", { timeout: 20_000 }, () => {
         leftOut: 0,
         included: 0,
         differing: [],
+        adopted: {},
       },
     })
     expect(count(db, "SELECT count(*) FROM dives")).toBe(50)
@@ -712,6 +715,9 @@ describe(
         averageDepth: { source: "hand", computerValue: 21.005 },
       })
       expect(result).toMatchObject({ differing: ["dive-63"] })
+      // Done counts the figures each dive took.
+      const adopted = result.status === "applied" ? result.adopted : null
+      expect(adopted?.["dive-63"]?.toSorted()).toEqual(["duration", "maxDepth"])
     })
 
     it("leaves a dive with every difference adopted out of differing", () => {
@@ -782,6 +788,59 @@ describe(
 
     it("adopts the same again when the journal is replayed", () => {
       const { db, snapshot } = adopting(["maxDepth", "oxygen"])
+      replay(snapshot, db)
+      expect(compare(snapshot, db)).toEqual([])
+    })
+
+    // Choose each and a dive's own page take a value on one dive alone.
+    function adoptingFor(
+      adoptFor: ImportApplyRequest["adoptFor"],
+      adopt: ImportApplyRequest["adopt"] = []
+    ) {
+      const db = testDb()
+      const at = (n: number) => {
+        const { startTime, duration } = fixture(n)
+        return { id: `dive-${n}` as const, startTime, duration }
+      }
+      // Both logged a metre deeper than the computer recorded.
+      logByHand(db, [
+        { ...at(61), maxDepth: fixture(61).maxDepth + 1 },
+        { ...at(62), maxDepth: fixture(62).maxDepth + 1 },
+      ])
+      const snapshot = copyOf(db)
+      const preview = storePreview(db, d4iXml, now)
+      const result = applyImport(
+        db,
+        preview.id,
+        { ...proposed(preview), adopt, adoptFor },
+        now
+      )
+      return { db, snapshot, result }
+    }
+
+    it("takes a value on the one dive it was chosen for", () => {
+      const { db, result } = adoptingFor({ "dive-61": ["maxDepth"] })
+      expect(diveRow(db, "dive-61")).toMatchObject({
+        max_depth: fixture(61).maxDepth,
+      })
+      expect(diveRow(db, "dive-62")).toMatchObject({
+        max_depth: fixture(62).maxDepth + 1,
+      })
+      expect(result).toMatchObject({
+        differing: ["dive-62"],
+        adopted: { "dive-61": ["maxDepth"] },
+      })
+    })
+
+    it("takes a dive's values on top of those taken on every dive", () => {
+      const { db } = adoptingFor({ "dive-62": ["maxDepth"] }, ["duration"])
+      expect(diveRow(db, "dive-62")).toMatchObject({
+        max_depth: fixture(62).maxDepth,
+      })
+    })
+
+    it("takes a dive's values again when the journal is replayed", () => {
+      const { db, snapshot } = adoptingFor({ "dive-61": ["maxDepth"] })
       replay(snapshot, db)
       expect(compare(snapshot, db)).toEqual([])
     })

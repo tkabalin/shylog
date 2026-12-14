@@ -1,8 +1,8 @@
 import { z } from "zod"
 
 import { idSchema, type DiveId } from "../ids.ts"
-import { localDateTime } from "./common.ts"
-import { comparedFields } from "./dive.ts"
+import { localDateTime, uniqueList } from "./common.ts"
+import { comparedFields, type ComparedField } from "./dive.ts"
 
 // A computer dive is referred to by the export's own id, which is
 // meaningful only within its preview.
@@ -171,6 +171,11 @@ export const importApplyRequest = z
     // Values to take from the computer on every paired dive where they
     // differ. An app from before the review offered this sends none.
     adopt: z.array(z.enum(comparedFields)).default([]),
+    // Values to take on one paired dive, by its id, as the review now
+    // chooses them per dive; on top of `adopt`.
+    adoptFor: z
+      .record(idSchema("dive"), uniqueList(z.enum(comparedFields)))
+      .default({}),
   })
   .superRefine((request, ctx) => {
     if (new Set(request.adopt).size !== request.adopt.length) {
@@ -180,6 +185,14 @@ export const importApplyRequest = z
         path: ["adopt"],
       })
     }
+    const paired = new Set<string>(request.pairs.map((pair) => pair.diveId))
+    for (const diveId of Object.keys(request.adoptFor))
+      if (!paired.has(diveId))
+        ctx.addIssue({
+          code: "custom",
+          message: "Values are taken for a dive that isn't paired",
+          path: ["adoptFor", diveId],
+        })
     const refs = [
       ...request.pairs.map((pair) => pair.computerDive),
       ...request.add,
@@ -203,6 +216,9 @@ export interface ImportSummary {
   leftOut: number
   included: number
   differing: DiveId[]
+  // The compared figures each paired dive took from the computer, for
+  // Done; absent from imports applied before it was recorded.
+  adopted?: Partial<Record<DiveId, ComparedField[]>>
 }
 
 export type ImportApplyResult =

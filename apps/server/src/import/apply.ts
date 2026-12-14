@@ -118,6 +118,8 @@ export type ChunkDive =
       dive: ImportedDive
       // The later parts of a dive the watch split, paired with it too.
       joined?: { ref: string; fingerprint: string }[]
+      // Values the review took from the computer on this dive alone.
+      adopt?: ComparedField[]
     }
 
 // One importChunk journal entry's payload.
@@ -183,7 +185,8 @@ const partners: Record<string, string> = {
 
 // Writes a computer dive onto the hand dive it pairs with, or as a new one:
 // hand values stay unless adopted, empty fields fill, and a differing reading
-// is kept beside a hand value (replaced on a merge). True when one differs.
+// is kept beside a hand value (replaced on a merge). Says whether one
+// differs and which hand values took the computer's.
 export function importDive(
   db: Db,
   diveId: string,
@@ -191,7 +194,7 @@ export function importDive(
   paired: boolean,
   gasCompared: boolean,
   adopt: ReadonlySet<string>
-): boolean {
+): { differs: boolean; adopted: ComparedField[] } {
   const meta = metaOf(db, diveId)
   const before: Fields = paired ? storedDive(db, diveId, meta)!.fields : {}
   const next: Fields = { ...before }
@@ -398,7 +401,10 @@ export function importDive(
   )
   const parts = [{ offset: 0, fragment: dive.fragment }, ...(dive.joined ?? [])]
   parts.forEach((part, i) => raw.run(diveId, i, part.offset, part.fragment))
-  return differing.size > 0
+  return {
+    differs: differing.size > 0,
+    adopted: [...adopting.keys()] as ComparedField[],
+  }
 }
 
 const emptySummary = (alreadyImported: number): ImportSummary => ({
@@ -408,6 +414,7 @@ const emptySummary = (alreadyImported: number): ImportSummary => ({
   leftOut: 0,
   included: 0,
   differing: [],
+  adopted: {},
 })
 
 // Applies one chunk, live or replayed from the journal; the caller runs the
@@ -430,13 +437,13 @@ export function applyChunk(db: Db, chunk: Chunk, at: Date) {
       continue
     }
     const paired = entry.kind === "paired"
-    const differs = importDive(
+    const { differs, adopted } = importDive(
       db,
       entry.diveId,
       entry.dive,
       paired,
       !!chunk.gasCompared,
-      new Set(chunk.adopt)
+      new Set([...(chunk.adopt ?? []), ...(entry.adopt ?? [])])
     )
     for (const print_ of [entry, ...(entry.joined ?? [])])
       print.run(print_.fingerprint, entry.diveId, paired ? "paired" : "added")
@@ -444,6 +451,8 @@ export function applyChunk(db: Db, chunk: Chunk, at: Date) {
     else if (entry.kind === "included") summary.included++
     else summary.added++
     if (differs) summary.differing.push(entry.diveId as DiveId)
+    if (adopted.length)
+      (summary.adopted ??= {})[entry.diveId as DiveId] = adopted
   }
   setMeta(
     db,
@@ -584,7 +593,8 @@ export function applyImport(
   db: Db,
   id: string,
   // What the route parsed; callers that adopt nothing may leave it out.
-  request: Omit<ImportApplyRequest, "adopt"> & { adopt?: ComparedField[] },
+  request: Omit<ImportApplyRequest, "adopt" | "adoptFor"> &
+    Partial<Pick<ImportApplyRequest, "adopt" | "adoptFor">>,
   now = new Date()
 ): ImportApplyResult {
   const stored = storedPreview(db, id, now)
@@ -660,6 +670,10 @@ export function applyImport(
   const defaultsFor = (read: ReadDive): Fields | undefined =>
     read.fromShylog ? undefined : newDiveDefaults
 
+  const adoptOn = (diveId: DiveId) => {
+    const fields = request.adoptFor?.[diveId]
+    return fields?.length ? { adopt: fields } : {}
+  }
   const actions: ChunkDive[] = []
   // Dives starting together keep the file's order, as a log's own export
   // has them in the order they were written.
@@ -688,6 +702,7 @@ export function applyImport(
           ref: part.ref,
           fingerprint: fingerprint(part),
         })),
+        ...adoptOn(diveId!),
       })
     } else if (diveId) {
       actions.push({
@@ -696,6 +711,7 @@ export function applyImport(
         fingerprint: print,
         diveId,
         dive: imported(read, dive.startTime, true),
+        ...adoptOn(diveId),
       })
     } else if (add.has(dive.ref) || include.has(dive.ref)) {
       actions.push({
