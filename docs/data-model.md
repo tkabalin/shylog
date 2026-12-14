@@ -59,7 +59,7 @@ Every id starts with a prefix naming its kind. That makes each one a valid XML i
 
 A dive can be filled in from two sources: the diver typing after the dive, and the dive computer's data imported later. The diver's values win. `field_meta` holds one row per dive field with a known source, recording whether the value is `hand` or `computer`. An import never overwrites a hand value, so a corrected depth or a temperature typed by hand survives every later import.
 
-When a hand value differs from the computer's reading, `field_meta` keeps the computer's value beside it, so the dive can show both and the diver can switch to the computer's. If they choose to keep their own, `dismissed` records it and the import stops asking. There are two deliberate exceptions: a computer's nitrox reading replaces a hand "Nitrox: no", since the computer knows the gas it was set to, and the import review can take the computer's value for a compared field on every paired dive at once. The rules are in [import.md](import.md).
+When a hand value differs from the computer's reading, `field_meta` keeps the computer's value beside it, so the dive can show both and the diver can switch to the computer's. If they choose to keep their own, `dismissed` records it and the import stops asking. There are two deliberate exceptions: a computer's nitrox reading replaces a hand "Nitrox: no", since the computer knows the gas it was set to, and the import review can take the computer's value for a compared field, on every paired dive at once or dive by dive. The rules are in [import.md](import.md).
 
 Clearing a field by hand is a hand value too. When a computer value is kept, the cleared field stays a hand value of nothing, so the next import doesn't refill it.
 

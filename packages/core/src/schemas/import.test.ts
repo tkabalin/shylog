@@ -83,7 +83,11 @@ describe("importApplyRequest", () => {
   }
 
   it("takes pairs, dives to add and left-out dives to include", () => {
-    expect(importApplyRequest.parse(request)).toEqual({ ...request, adopt: [] })
+    expect(importApplyRequest.parse(request)).toEqual({
+      ...request,
+      adopt: [],
+      adoptFor: {},
+    })
   })
 
   it("takes compared values to adopt, each once", () => {
@@ -93,6 +97,23 @@ describe("importApplyRequest", () => {
       expect(
         importApplyRequest.safeParse({ ...request, adopt: wrong }).success,
         wrong.join()
+      ).toBe(false)
+  })
+
+  it("takes values to adopt on a paired dive, each once", () => {
+    const adoptFor = { "dive-1": ["maxDepth", "duration"] }
+    expect(importApplyRequest.parse({ ...request, adoptFor }).adoptFor).toEqual(
+      adoptFor
+    )
+    for (const wrong of [
+      { "dive-1": ["maxDepth", "maxDepth"] },
+      { "dive-1": ["weight"] },
+      // Not paired in this request.
+      { "dive-2": ["maxDepth"] },
+    ])
+      expect(
+        importApplyRequest.safeParse({ ...request, adoptFor: wrong }).success,
+        JSON.stringify(wrong)
       ).toBe(false)
   })
 
