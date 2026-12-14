@@ -32,11 +32,10 @@ import { Route as YouSacRouteImport } from './routes/you/sac'
 import { Route as DiveDiveIdProfileRouteImport } from './routes/dive/$diveId.profile'
 import { Route as DiveDiveIdEditRouteImport } from './routes/dive/$diveId_.edit'
 import { Route as DiveDraftDraftIdRouteImport } from './routes/dive/draft.$draftId'
-import { Route as ImportReviewPairedRouteImport } from './routes/import/review_.paired'
+import { Route as ImportReviewFiguresRouteImport } from './routes/import/review_.figures'
 import { Route as YouCertificationsCardIdRouteImport } from './routes/you/certifications/$cardId'
 import { Route as YouEntitiesIndexRouteImport } from './routes/you/entities/index'
 import { Route as ImportReviewComputerRefRouteImport } from './routes/import/review_.computer.$ref'
-import { Route as ImportReviewDiveDiveIdRouteImport } from './routes/import/review_.dive.$diveId'
 import { Route as YouEntitiesKindIdRouteImport } from './routes/you/entities/$kind.$id'
 import { Route as YouEntitiesKindNewRouteImport } from './routes/you/entities/$kind.new'
 
@@ -155,9 +154,9 @@ const DiveDraftDraftIdRoute = DiveDraftDraftIdRouteImport.update({
   path: '/dive/draft/$draftId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ImportReviewPairedRoute = ImportReviewPairedRouteImport.update({
-  id: '/import/review_/paired',
-  path: '/import/review/paired',
+const ImportReviewFiguresRoute = ImportReviewFiguresRouteImport.update({
+  id: '/import/review_/figures',
+  path: '/import/review/figures',
   getParentRoute: () => rootRouteImport,
 } as any)
 const YouCertificationsCardIdRoute = YouCertificationsCardIdRouteImport.update({
@@ -173,11 +172,6 @@ const YouEntitiesIndexRoute = YouEntitiesIndexRouteImport.update({
 const ImportReviewComputerRefRoute = ImportReviewComputerRefRouteImport.update({
   id: '/import/review_/computer/$ref',
   path: '/import/review/computer/$ref',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ImportReviewDiveDiveIdRoute = ImportReviewDiveDiveIdRouteImport.update({
-  id: '/import/review_/dive/$diveId',
-  path: '/import/review/dive/$diveId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const YouEntitiesKindIdRoute = YouEntitiesKindIdRouteImport.update({
@@ -215,11 +209,10 @@ export interface FileRoutesByFullPath {
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId/edit': typeof DiveDiveIdEditRoute
   '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
-  '/import/review/paired': typeof ImportReviewPairedRoute
+  '/import/review/figures': typeof ImportReviewFiguresRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities/': typeof YouEntitiesIndexRoute
   '/import/review/computer/$ref': typeof ImportReviewComputerRefRoute
-  '/import/review/dive/$diveId': typeof ImportReviewDiveDiveIdRoute
   '/you/entities/$kind/$id': typeof YouEntitiesKindIdRoute
   '/you/entities/$kind/new': typeof YouEntitiesKindNewRoute
 }
@@ -247,11 +240,10 @@ export interface FileRoutesByTo {
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId/edit': typeof DiveDiveIdEditRoute
   '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
-  '/import/review/paired': typeof ImportReviewPairedRoute
+  '/import/review/figures': typeof ImportReviewFiguresRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities': typeof YouEntitiesIndexRoute
   '/import/review/computer/$ref': typeof ImportReviewComputerRefRoute
-  '/import/review/dive/$diveId': typeof ImportReviewDiveDiveIdRoute
   '/you/entities/$kind/$id': typeof YouEntitiesKindIdRoute
   '/you/entities/$kind/new': typeof YouEntitiesKindNewRoute
 }
@@ -280,11 +272,10 @@ export interface FileRoutesById {
   '/dive/$diveId/profile': typeof DiveDiveIdProfileRoute
   '/dive/$diveId_/edit': typeof DiveDiveIdEditRoute
   '/dive/draft/$draftId': typeof DiveDraftDraftIdRoute
-  '/import/review_/paired': typeof ImportReviewPairedRoute
+  '/import/review_/figures': typeof ImportReviewFiguresRoute
   '/you/certifications/$cardId': typeof YouCertificationsCardIdRoute
   '/you/entities/': typeof YouEntitiesIndexRoute
   '/import/review_/computer/$ref': typeof ImportReviewComputerRefRoute
-  '/import/review_/dive/$diveId': typeof ImportReviewDiveDiveIdRoute
   '/you/entities/$kind/$id': typeof YouEntitiesKindIdRoute
   '/you/entities/$kind/new': typeof YouEntitiesKindNewRoute
 }
@@ -314,11 +305,10 @@ export interface FileRouteTypes {
     | '/dive/$diveId/profile'
     | '/dive/$diveId/edit'
     | '/dive/draft/$draftId'
-    | '/import/review/paired'
+    | '/import/review/figures'
     | '/you/certifications/$cardId'
     | '/you/entities/'
     | '/import/review/computer/$ref'
-    | '/import/review/dive/$diveId'
     | '/you/entities/$kind/$id'
     | '/you/entities/$kind/new'
   fileRoutesByTo: FileRoutesByTo
@@ -346,11 +336,10 @@ export interface FileRouteTypes {
     | '/dive/$diveId/profile'
     | '/dive/$diveId/edit'
     | '/dive/draft/$draftId'
-    | '/import/review/paired'
+    | '/import/review/figures'
     | '/you/certifications/$cardId'
     | '/you/entities'
     | '/import/review/computer/$ref'
-    | '/import/review/dive/$diveId'
     | '/you/entities/$kind/$id'
     | '/you/entities/$kind/new'
   id:
@@ -378,11 +367,10 @@ export interface FileRouteTypes {
     | '/dive/$diveId/profile'
     | '/dive/$diveId_/edit'
     | '/dive/draft/$draftId'
-    | '/import/review_/paired'
+    | '/import/review_/figures'
     | '/you/certifications/$cardId'
     | '/you/entities/'
     | '/import/review_/computer/$ref'
-    | '/import/review_/dive/$diveId'
     | '/you/entities/$kind/$id'
     | '/you/entities/$kind/new'
   fileRoutesById: FileRoutesById
@@ -410,10 +398,9 @@ export interface RootRouteChildren {
   YouIndexRoute: typeof YouIndexRoute
   DiveDiveIdEditRoute: typeof DiveDiveIdEditRoute
   DiveDraftDraftIdRoute: typeof DiveDraftDraftIdRoute
-  ImportReviewPairedRoute: typeof ImportReviewPairedRoute
+  ImportReviewFiguresRoute: typeof ImportReviewFiguresRoute
   YouEntitiesIndexRoute: typeof YouEntitiesIndexRoute
   ImportReviewComputerRefRoute: typeof ImportReviewComputerRefRoute
-  ImportReviewDiveDiveIdRoute: typeof ImportReviewDiveDiveIdRoute
   YouEntitiesKindIdRoute: typeof YouEntitiesKindIdRoute
   YouEntitiesKindNewRoute: typeof YouEntitiesKindNewRoute
 }
@@ -581,11 +568,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DiveDraftDraftIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/import/review_/paired': {
-      id: '/import/review_/paired'
-      path: '/import/review/paired'
-      fullPath: '/import/review/paired'
-      preLoaderRoute: typeof ImportReviewPairedRouteImport
+    '/import/review_/figures': {
+      id: '/import/review_/figures'
+      path: '/import/review/figures'
+      fullPath: '/import/review/figures'
+      preLoaderRoute: typeof ImportReviewFiguresRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/you/certifications/$cardId': {
@@ -607,13 +594,6 @@ declare module '@tanstack/react-router' {
       path: '/import/review/computer/$ref'
       fullPath: '/import/review/computer/$ref'
       preLoaderRoute: typeof ImportReviewComputerRefRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/import/review_/dive/$diveId': {
-      id: '/import/review_/dive/$diveId'
-      path: '/import/review/dive/$diveId'
-      fullPath: '/import/review/dive/$diveId'
-      preLoaderRoute: typeof ImportReviewDiveDiveIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/you/entities/$kind/$id': {
@@ -682,10 +662,9 @@ const rootRouteChildren: RootRouteChildren = {
   YouIndexRoute: YouIndexRoute,
   DiveDiveIdEditRoute: DiveDiveIdEditRoute,
   DiveDraftDraftIdRoute: DiveDraftDraftIdRoute,
-  ImportReviewPairedRoute: ImportReviewPairedRoute,
+  ImportReviewFiguresRoute: ImportReviewFiguresRoute,
   YouEntitiesIndexRoute: YouEntitiesIndexRoute,
   ImportReviewComputerRefRoute: ImportReviewComputerRefRoute,
-  ImportReviewDiveDiveIdRoute: ImportReviewDiveDiveIdRoute,
   YouEntitiesKindIdRoute: YouEntitiesKindIdRoute,
   YouEntitiesKindNewRoute: YouEntitiesKindNewRoute,
 }

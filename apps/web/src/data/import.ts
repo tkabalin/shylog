@@ -8,9 +8,15 @@ import {
 import type { InferResponseType } from "hono/client"
 
 import { apiClient } from "@/api/client"
-import type { CompareKey } from "@/import/compare"
-import { applyRequest, carryOver, type Overrides } from "@/import/review"
+import { dropPicks, noFigures, type Figures } from "@/import/figures"
+import {
+  applyRequest,
+  carryOver,
+  pairedParts,
+  type Overrides,
+} from "@/import/review"
 
+import { settleDownload } from "./dive-computer"
 import { unreachable } from "./edits"
 import { currentLog, sync } from "./log"
 import { reasonIn, send } from "./upload"
@@ -29,8 +35,11 @@ interface ImportState {
   preview: ImportPreview | null
   lastImport: LastImport | null
   overrides: Overrides
-  // The values to take from the computer on every paired dive.
-  adopt: CompareKey[]
+  // Whose figures each paired dive keeps where they differ.
+  figures: Figures
+  // Whether the review sheet is up over Import, rather than its peek, so
+  // back from a page pushed over it finds it open again.
+  sheet: boolean
 }
 
 let state: ImportState = {
@@ -38,19 +47,37 @@ let state: ImportState = {
   preview: null,
   lastImport: null,
   overrides: {},
-  adopt: [],
+  figures: noFigures,
+  sheet: false,
 }
 const listeners = new Set<() => void>()
 
 function set(next: ImportState) {
   const was = state
+  // A figure picked on a dive whose pairing then changed (a clock change,
+  // another computer dive, a proposal made again) was picked against
+  // another dive's values, so it goes.
+  if (
+    next.figures === was.figures &&
+    next.preview &&
+    was.preview &&
+    Object.keys(next.figures.picks).length &&
+    (next.preview !== was.preview || next.overrides !== was.overrides)
+  ) {
+    const before = pairedParts(was.preview, was.overrides)
+    const after = pairedParts(next.preview, next.overrides)
+    const moved = Object.keys(next.figures.picks).filter(
+      (diveId) => before.get(diveId) !== after.get(diveId)
+    )
+    next = { ...next, figures: dropPicks(next.figures, moved) }
+  }
   state = next
   // Only a change is saved: a failed load before the first answer has no
   // preview yet, and must not wipe the choices a reload is meant to keep.
   if (
     next.preview !== was.preview ||
     next.overrides !== was.overrides ||
-    next.adopt !== was.adopt
+    next.figures !== was.figures
   )
     saveChoices()
   for (const listener of listeners) listener()
@@ -78,7 +105,7 @@ function saveChoices() {
           id: state.preview.id,
           revision: state.preview.revision,
           overrides: state.overrides,
-          adopt: state.adopt,
+          figures: state.figures,
         })
       )
   } catch {
@@ -88,18 +115,18 @@ function saveChoices() {
 
 function storedChoices(
   preview: ImportPreview | null
-): Pick<ImportState, "overrides" | "adopt"> {
-  const none = { overrides: {}, adopt: [] }
+): Pick<ImportState, "overrides" | "figures"> {
+  const none = { overrides: {}, figures: noFigures }
   if (!preview) return none
   try {
     const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as {
       id: string
       revision: number
       overrides: Overrides
-      adopt?: CompareKey[]
+      figures?: Figures
     } | null
     return stored?.id === preview.id && stored.revision === preview.revision
-      ? { overrides: stored.overrides, adopt: stored.adopt ?? [] }
+      ? { overrides: stored.overrides, figures: stored.figures ?? noFigures }
       : none
   } catch {
     return none
@@ -109,7 +136,19 @@ function storedChoices(
 export const setOverrides = (overrides: Overrides) =>
   set({ ...state, overrides })
 
-export const setAdopt = (adopt: CompareKey[]) => set({ ...state, adopt })
+export const setFigures = (figures: Figures) =>
+  set({ ...state, figures: { ...figures, answered: true } })
+
+// Set when the sheet is asked up (a new review, or Review on the peek),
+// so it slides in then and not when Import mounts with it already up.
+let entering = false
+export const reviewEntering = () => entering
+export const clearReviewEntering = () => void (entering = false)
+
+export function setSheet(sheet: boolean) {
+  if (sheet && !state.sheet) entering = true
+  set({ ...state, sheet })
+}
 
 // A dive a pairing can still take: live, with no computer dive of its own.
 // The log doesn't say which dives have a fingerprint, so a dive with a
@@ -151,15 +190,17 @@ export async function loadPending(
     return
   }
   const was = state.preview
-  // The values to take hold for the whole import, so a day proposed again
-  // keeps them.
+  // The figures hold for the whole import, so a day proposed again keeps
+  // them.
   const choices =
     preview && was && was.id === preview.id && was.revision === preview.revision
-      ? { overrides: state.overrides, adopt: state.adopt }
+      ? { overrides: state.overrides, figures: state.figures }
       : preview && carry
-        ? { overrides: carry(preview), adopt: state.adopt }
+        ? { overrides: carry(preview), figures: state.figures }
         : storedChoices(preview)
-  set({ loaded: true, preview, lastImport, ...choices })
+  // Gone, or replaced by another phone's: a later preview starts as the peek.
+  const sheet = state.sheet && !!preview && preview.id === was?.id
+  set({ ...state, loaded: true, preview, lastImport, ...choices, sheet })
 }
 
 // `POST /api/import` with the chosen file. iOS gives a .uddf file no type,
@@ -185,9 +226,20 @@ export async function uploadExport(file: File, fetch = globalThis.fetch) {
   return preview
 }
 
-// A new preview, from an upload or the dive computer, for the review.
-export const startReview = (preview: ImportPreview) =>
-  set({ ...state, loaded: true, preview, overrides: {}, adopt: [] })
+// A new preview, from an upload or the dive computer, for the review,
+// which opens over Import.
+export function startReview(preview: ImportPreview) {
+  entering = true
+  settleDownload()
+  set({
+    ...state,
+    loaded: true,
+    preview,
+    overrides: {},
+    figures: noFigures,
+    sheet: true,
+  })
+}
 
 // Clock changes still on their way, which apply waits for, so it never
 // imports under a clock the diver has already moved.
@@ -238,7 +290,13 @@ export async function discardPreview(fetch?: typeof globalThis.fetch) {
     apiClient(fetch).api.import[":id"].$delete({ param: { id } })
   )
   if (!res?.ok) throw await failure(res)
-  set({ ...state, preview: null, overrides: {}, adopt: [] })
+  set({
+    ...state,
+    preview: null,
+    overrides: {},
+    figures: noFigures,
+    sheet: false,
+  })
 }
 
 export type ApplyOutcome =
@@ -277,7 +335,17 @@ export async function applyReview(
   await offsets
   const preview = state.preview
   if (!preview) throw new Error("This import is no longer waiting")
-  const request = applyRequest(preview, state.overrides, state.adopt)
+  // The dives' figures are compared on the phone's copy of the log, so it
+  // catches up first: an edit from another phone would change what differs.
+  await sync().catch(() => {})
+  const log = currentLog()
+  if (!log) throw new Error("Your log hasn’t loaded yet. Try again.")
+  const request = applyRequest(
+    preview,
+    state.overrides,
+    state.figures,
+    log.dive
+  )
   const res = await send(() =>
     apiClient(fetch).api.import[":id"].apply.$post({
       param: { id: preview.id },
@@ -319,7 +387,15 @@ export async function applyReview(
       file: importFile(preview),
       ...summary,
     }
-    set({ ...state, preview: null, lastImport, overrides: {}, adopt: [] })
+    set({
+      ...state,
+      preview: null,
+      lastImport,
+      overrides: {},
+      figures: noFigures,
+      // A later preview that isn't this phone's own starts as the peek.
+      sheet: false,
+    })
     void loadPending(fetch).catch(() => {})
     return { status: "applied", summary }
   }
@@ -343,6 +419,8 @@ export async function applyReview(
       if (body.diveIds.includes(hand.diveId)) days.add(hand.day)
     return carryOver(next, before, days, pairable)
   }).catch(() => {})
+  // Edited elsewhere since: their picks were made against the old values.
+  set({ ...state, figures: dropPicks(state.figures, body.diveIds) })
   return { status: "changed", diveIds: body.diveIds }
 }
 

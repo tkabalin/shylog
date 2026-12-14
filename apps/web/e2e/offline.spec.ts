@@ -254,6 +254,6 @@ test("the Import screen shows its Offline state and doesn't upload", async ({
   await expect(choose).toBeVisible()
   await expect(page.locator("input[type=file]")).toBeDisabled()
   await expect(
-    page.getByRole("button", { name: "Detect dive computer" })
+    page.getByRole("button", { name: "Download dives" })
   ).toBeDisabled()
 })

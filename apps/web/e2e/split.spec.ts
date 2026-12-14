@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs"
-import { expect, type APIRequestContext, type Page } from "@playwright/test"
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 
 import { deleteDive, discardPending, getLog, test, uploadDive } from "./api"
 import { still } from "./ui"
@@ -27,6 +32,10 @@ async function undo(request: APIRequestContext, year: number) {
   await discardPending(request)
 }
 
+// One outcome line on the review sheet.
+const outcome = (scope: Locator, text: string) =>
+  scope.getByRole("listitem").filter({ hasText: text })
+
 async function upload(page: Page, year: number) {
   await page.goto("/")
   // Leaving a screen while its code still loads makes WebKit reload it.
@@ -38,7 +47,10 @@ async function upload(page: Page, year: number) {
     mimeType: "application/octet-stream",
     buffer: Buffer.from(moved(year)),
   })
-  await expect(page).toHaveURL(/\/import\/review$/)
+  // The review opens as a sheet over Import.
+  const sheet = page.getByRole("dialog", { name: /dives ready$/ })
+  await expect(sheet).toBeVisible()
+  return sheet
 }
 
 test("joins the halves of a split dive to the dive logged by hand @writes", async ({
@@ -57,41 +69,50 @@ test("joins the halves of a split dive to the dive logged by hand @writes", asyn
     siteId: site,
   })
 
-  await upload(page, year)
+  const sheet = await upload(page, year)
   // Both halves pair with the one dive; dive 65 is new.
-  await expect(page.getByText(/paired · \d+ new/)).toHaveText(
-    "1 paired · 1 new"
+  await expect(outcome(sheet, "dive you logged")).toHaveText(
+    "1 adds to a dive you logged"
   )
-  await page.getByRole("link", { name: /^Paired/ }).click()
-  await expect(page.getByText("2 D4i dives joined")).toBeVisible()
-  // The pairing screen says how they join, and compares them as one.
-  await page.getByRole("link").filter({ hasText: "2 D4i dives joined" }).click()
+  await expect(outcome(sheet, "new dive")).toHaveText("1 new dive")
+  await sheet.getByText("See every dive").click()
+  await expect(page).toHaveURL(/\/import\/review$/)
+  // The part's page says how they join, and compares them as one.
+  await page
+    .getByRole("link")
+    .filter({ hasText: "split this dive in two" })
+    .click()
+  await expect(page).toHaveURL(/\/import\/review\/computer\//)
   await expect(
     page.getByText(
       "Joined with the 09:02 D4i dive, 8 min at the surface between"
     )
   ).toBeVisible()
   // Paired alone, the other half is added as a new dive instead.
-  const footer = page.getByText(/paired · \d+ new/)
+  await page.getByRole("button", { name: "Other choices" }).click()
   await page.getByRole("radio", { name: /Pair this part alone/ }).click()
   await expect(page.getByText(/Joined with the 09:02/)).toHaveCount(0)
   await page.goBack()
   await page.goBack()
-  await expect(page).toHaveURL(/\/import\/review$/)
-  await expect(footer).toHaveText("1 paired · 2 new")
-  // The other half's own screen joins it back.
+  await expect(page).toHaveURL(/\/import$/)
+  await expect(outcome(sheet, "new dive")).toHaveText("2 new dives")
+  // The other half's own page joins it back.
+  await sheet.getByText("See every dive").click()
   await page.getByRole("link").filter({ hasText: "09:02" }).click()
-  await page.getByRole("radio").filter({ hasText: "86 min" }).click()
+  await page.getByRole("button", { name: "Other choices" }).click()
+  await page.getByRole("radio", { name: /^Pair with/ }).click()
+  // Said under Goes with and on the chosen row alike.
   await expect(
-    page.getByText(
-      "Joined with the 08:12 D4i dive, 8 min at the surface between"
-    )
+    page
+      .getByText("Joined with the 08:12 D4i dive, 8 min at the surface between")
+      .first()
   ).toBeVisible()
   await page.goBack()
-  await expect(page).toHaveURL(/\/import\/review$/)
-  await expect(footer).toHaveText("1 paired · 1 new")
+  await page.goBack()
+  await expect(page).toHaveURL(/\/import$/)
+  await expect(outcome(sheet, "new dive")).toHaveText("1 new dive")
 
-  await page.getByRole("button", { name: "Import 2 dives" }).click()
+  await sheet.getByRole("button", { name: "Import 2 dives" }).click()
   await expect(page).toHaveURL(/\/import\/done$/)
   const log = await getLog(page.request)
   expect(
@@ -110,11 +131,10 @@ test("merges a dive with the next one, its second half @writes", async ({
   test.slow()
   const year = yearFor(2060, testInfo)
   restore((request) => undo(request, year))
-  await upload(page, year)
-  await expect(page.getByText(/paired · \d+ new/)).toHaveText(
-    "0 paired · 3 new"
-  )
-  await page.getByRole("button", { name: "Import 3 dives" }).click()
+  const review = await upload(page, year)
+  await expect(outcome(review, "dive you logged")).toHaveCount(0)
+  await expect(outcome(review, "new dive")).toHaveText("3 new dives")
+  await review.getByRole("button", { name: "Import 3 dives" }).click()
   await expect(page).toHaveURL(/\/import\/done$/)
 
   const first = (await getLog(page.request)).dives

@@ -20,7 +20,7 @@ export interface CompareRow {
   differs: boolean
 }
 
-const none = "—"
+export const none = "—"
 
 const gasOf = (dive: Pick<Dive, "nitrox" | "oxygen">) =>
   dive.nitrox ? gasDetail(dive.oxygen ?? null) : gasDetail(null)
@@ -143,15 +143,3 @@ export const keyFields: Record<CompareKey, ComparedField[]> = {
   water: ["minTemperature", "maxTemperature"],
   gas: ["oxygen"],
 }
-
-// The rows as the import will leave them: a value taken from the computer
-// reads as the computer's and no longer differs.
-export const withAdopted = (
-  rows: CompareRow[],
-  adopt: readonly CompareKey[]
-): CompareRow[] =>
-  rows.map((row) =>
-    row.differs && adopt.includes(row.key)
-      ? { ...row, mine: row.theirs, differs: false }
-      : row
-  )

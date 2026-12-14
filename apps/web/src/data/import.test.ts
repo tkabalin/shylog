@@ -6,7 +6,10 @@ import type { Overrides } from "@/import/review"
 // The log is reduced to the dives a pairing asks about, and a sync to a
 // spy; the module's state is fresh for each test.
 const log = vi.hoisted(() => ({
-  dives: new Map<string, { deletedAt?: string; sparkline?: unknown }>(),
+  dives: new Map<
+    string,
+    { startTime?: string; deletedAt?: string; sparkline?: unknown }
+  >(),
 }))
 vi.mock("./log", () => ({
   currentLog: () => ({ dive: log.dives }),
@@ -17,10 +20,16 @@ let store: typeof import("./import")
 beforeEach(async () => {
   vi.resetModules()
   sessionStorage.clear()
+  // Apply compares each paired dive's figures with the computer's.
+  const hand = {
+    startTime: "2026-07-25T09:00:00",
+    duration: 2700,
+    maxDepth: 18,
+  }
   log.dives = new Map([
-    ["dive-1", {}],
-    ["dive-2", {}],
-    ["dive-3", {}],
+    ["dive-1", hand],
+    ["dive-2", hand],
+    ["dive-3", hand],
   ])
   store = await import("./import")
 })
@@ -106,7 +115,8 @@ describe("loadPending", () => {
       preview: preview(),
       lastImport: last,
       overrides: {},
-      adopt: [],
+      figures: { adopt: [], picks: {} },
+      sheet: false,
     })
   })
 
@@ -137,6 +147,46 @@ describe("loadPending", () => {
     const again = await import("./import")
     await again.loadPending(server(pending(preview({ revision: 3 }))).fetch)
     expect(again.currentImport().overrides).toEqual({})
+  })
+
+  it("brings back the figures chosen dive by dive after a reload", async () => {
+    await store.loadPending(server(pending(preview())).fetch)
+    const figures = {
+      adopt: ["gas" as const],
+      picks: { "dive-1": { gas: false } },
+    }
+    store.setFigures(figures)
+    vi.resetModules()
+    const reloaded = await import("./import")
+    await reloaded.loadPending(server(pending(preview())).fetch)
+    // Choosing a figure answers the sheet's question, which a reload keeps.
+    expect(reloaded.currentImport().figures).toEqual({
+      ...figures,
+      answered: true,
+    })
+  })
+
+  it("drops a dive's figure picks once its pairing changes", async () => {
+    await store.loadPending(server(pending(preview())).fetch)
+    store.setFigures({
+      adopt: [],
+      picks: { "dive-1": { gas: true }, "dive-2": { gas: true } },
+    })
+    // c1 comes in as a new dive, so dive-1 no longer takes its figures.
+    store.setOverrides({ c1: { kind: "add" } })
+    expect(store.currentImport().figures.picks).toEqual({
+      "dive-2": { gas: true },
+    })
+  })
+
+  it("keeps the sheet up only while the same preview waits", async () => {
+    await store.loadPending(server(pending(preview())).fetch)
+    store.setSheet(true)
+    await store.loadPending(server(pending(preview())).fetch)
+    expect(store.currentImport().sheet).toBe(true)
+    // Another phone's upload replaced it: the new one starts as the peek.
+    await store.loadPending(server(pending(preview({ id: "import-b" }))).fetch)
+    expect(store.currentImport().sheet).toBe(false)
   })
 
   it("forgets stored choices once no preview is waiting", async () => {
@@ -218,6 +268,8 @@ describe("uploadExport", () => {
     )
     expect(headers.get("X-Shylog")).toBe("1")
     expect(store.currentImport().overrides).toEqual({})
+    // The review opens over Import.
+    expect(store.currentImport().sheet).toBe(true)
   })
 
   it("keeps an XML type, and says why the server refused the file", async () => {
@@ -436,6 +488,26 @@ describe("applyReview", () => {
     })
     expect(store.currentImport().preview).toEqual(next)
     expect(store.currentImport().overrides).toEqual(kept)
+  })
+
+  it("drops the figures picked on a dive that changed since", async () => {
+    const { fetch } = server(
+      pending(preview()),
+      Response.json(
+        { status: "changed", diveIds: ["dive-2"] },
+        { status: 409 }
+      ),
+      pending(preview({ revision: 2 }))
+    )
+    await store.loadPending(fetch)
+    store.setFigures({
+      adopt: [],
+      picks: { "dive-1": { gas: true }, "dive-2": { gas: true } },
+    })
+    await store.applyReview(fetch)
+    expect(store.currentImport().figures.picks).toEqual({
+      "dive-1": { gas: true },
+    })
   })
 
   it("shows what is there now when the preview went or a pairing broke", async () => {

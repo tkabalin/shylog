@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs"
-import { expect, type APIRequestContext, type Page } from "@playwright/test"
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 
 import { deleteDive, discardPending, getLog, test, uploadDive } from "./api"
 import { still } from "./ui"
@@ -24,9 +29,9 @@ const fileYears = (years: number) =>
     ...new Set([...fixture.matchAll(/<datetime>(\d{4})/g)].map((m) => m[1])),
   ].map((year) => Number(year) + years)
 
-// A figure on the done screen's summary, by its label.
-const summaryValue = (page: Page, label: string) =>
-  page.locator("dt", { hasText: label }).locator("xpath=following-sibling::dd")
+// An outcome line in the review sheet or on Done, by its words.
+const outcome = (scope: Page | Locator, text: string | RegExp) =>
+  scope.getByRole("listitem").filter({ hasText: text })
 
 // Everything the test logged or imported, by its moved years, and any
 // preview it left waiting.
@@ -51,7 +56,7 @@ test("imports an export against hand-logged dives, end to end @writes", async ({
   restore((request) => undo(request, fileYears(years)))
 
   // Three hand-logged dives on the moved 20 July, one a metre deeper than
-  // the computer recorded, so the summary lists it as differing.
+  // the computer recorded, so the review lists it as differing.
   const site = (await getLog(page.request)).sites[0].id
   const day = `${year}-07-20`
   for (const [n, time, duration, maxDepth] of [
@@ -76,35 +81,28 @@ test("imports an export against hand-logged dives, end to end @writes", async ({
     mimeType: "application/octet-stream",
     buffer: Buffer.from(moved(years)),
   })
-  await expect(page).toHaveURL(/\/import\/review$/)
-  const footer = page.getByText(/paired · \d+ new/)
-  await expect(footer).toHaveText("3 paired · 39 new")
-  const leftOut = page.getByRole("button", { name: /^Left out/ })
+  // The review opens as a sheet over Import ("1 dive ready" when one is).
+  const sheet = page.getByRole("dialog", { name: /dives? ready$/ })
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveURL(/\/import$/)
+  await expect(outcome(sheet, "dives you logged")).toHaveText(
+    "3 add to dives you logged"
+  )
+  await expect(outcome(sheet, "new dive")).toHaveText("39 new dives")
   // 26 freedives and 4 dives under five minutes.
-  await expect(leftOut).toContainText("30")
-
-  // The new dives all unticked at once, and ticked again.
-  const added = page.getByRole("checkbox", { name: /^Add the D4i dive/ })
-  await page.getByRole("button", { name: "Deselect all" }).click()
-  await expect(footer).toHaveText(/^3 paired · 0 new/)
-  await expect(added.and(page.locator("[aria-checked=true]"))).toHaveCount(0)
-  await page.getByRole("button", { name: "Select all" }).click()
-  await expect(footer).toHaveText("3 paired · 39 new")
-
-  // New dives run newest first, as the Log does; they span seven years.
-  const labels = await added.evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute("aria-label")!)
-  )
-  const addedYears = labels.map((label) =>
-    Number(/ (\d{4}) · /.exec(label)![1])
-  )
-  expect(addedYears).toEqual(addedYears.toSorted((a, b) => b - a))
-  expect(addedYears[0]).toBeGreaterThan(addedYears.at(-1)!)
+  await expect(outcome(sheet, "left out")).toHaveText("30 left out")
+  // The 08:05 dive's depth and the 12:00 dive's start time, a minute off.
+  await expect(sheet.getByText("2 dives differ from the D4i")).toBeVisible()
+  // Counted per figure, not named by site.
+  await expect(
+    sheet.getByText("Start time on 1 dive, max depth on 1")
+  ).toBeVisible()
 
   // Shifting the day's clock by an hour unpairs its dives; its reset pairs
   // them again.
+  await sheet.getByRole("button", { name: "More" }).click()
   await page.getByRole("button", { name: "Adjust the D4i clock" }).click()
-  const clock = page.getByRole("dialog")
+  const clock = page.getByRole("dialog", { name: "D4i clock" })
   await still(clock)
   await expect(clock.getByRole("status")).toHaveText(
     "3 of 3 logged dives paired"
@@ -114,13 +112,10 @@ test("imports an export against hand-logged dives, end to end @writes", async ({
   await expect(clock.getByRole("status")).toHaveText(
     "0 of 3 logged dives paired"
   )
-  // Unpaired, the logged dives are listed as the diver's own and counted
-  // as unchanged.
   await clock.getByRole("button", { name: "Done" }).click()
-  await expect(
-    page.getByRole("heading", { name: "Your dives with no match" })
-  ).toBeVisible()
-  await expect(footer).toHaveText("0 paired · 42 new · 3 unchanged")
+  await expect(outcome(sheet, "new dive")).toHaveText("42 new dives")
+  await expect(outcome(sheet, "dives you logged")).toHaveCount(0)
+  await sheet.getByRole("button", { name: "More" }).click()
   await page.getByRole("button", { name: "Adjust the D4i clock" }).click()
   await still(clock)
   await clock.getByRole("button", { name: "Reset" }).click()
@@ -128,52 +123,64 @@ test("imports an export against hand-logged dives, end to end @writes", async ({
     "3 of 3 logged dives paired"
   )
   await clock.getByRole("button", { name: "Done" }).click()
-  await expect(footer).toHaveText("3 paired · 39 new")
+  await expect(outcome(sheet, "new dive")).toHaveText("39 new dives")
 
-  // One pairing changed to Don't import, from the Paired list; back from
-  // it returns to the review.
-  await page.getByRole("link", { name: /^Paired/ }).click()
-  await expect(page).toHaveURL(/\/import\/review\/paired$/)
-  await page.getByRole("link").filter({ hasText: "12:00" }).click()
+  // Every dive runs new dives newest first, as the Log does.
+  await sheet.getByText("See every dive").click()
+  await expect(page).toHaveURL(/\/import\/review$/)
+  // Titled by their day and time, as the D4i names no site.
+  const newRows = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "New dives" }) })
+    .locator('a[href*="/import/review/computer/"]')
+  // evaluateAll doesn't wait, so first the rows.
+  await expect(newRows.first()).toBeVisible()
+  const newYears = await newRows.evaluateAll((rows) =>
+    rows.map((row) => Number(/ (\d{4}) · /.exec(row.textContent!)![1]))
+  )
+  expect(newYears).toEqual(newYears.toSorted((a, b) => b - a))
+  expect(newYears[0]).toBeGreaterThan(newYears.at(-1)!)
+
+  // One pairing changed to Don't import from its page; Done and back each
+  // step out one level, to the sheet still open.
+  await page
+    .getByRole("link")
+    .filter({ hasText: `Jul ${year} · 12:00` })
+    .click()
+  await expect(page).toHaveURL(/\/import\/review\/computer\//)
+  await page.getByRole("button", { name: "Other choices" }).click()
   await page.getByRole("radio", { name: /Don’t import/ }).click()
   await page.getByRole("button", { name: "Done" }).click()
-  await expect(page).toHaveURL(/\/import\/review\/paired$/)
-  await page.goBack()
   await expect(page).toHaveURL(/\/import\/review$/)
-  await expect(footer).toHaveText("2 paired · 39 new · 1 skipped · 1 unchanged")
 
   // One freedive included.
-  await leftOut.click()
   await page
     .getByRole("button", { name: /^Include the freedive/ })
     .first()
     .click()
-  await expect(footer).toHaveText("2 paired · 40 new · 1 skipped · 1 unchanged")
-
-  await page.getByRole("button", { name: "Import 42 dives" }).click()
-  await expect(page).toHaveURL(/\/import\/done$/)
-  await expect(summaryValue(page, "Paired with your dives")).toHaveText("2")
-  await expect(summaryValue(page, "Added as new dives")).toHaveText("39")
-  await expect(summaryValue(page, "Left-out dives included")).toHaveText("1")
-  await expect(summaryValue(page, "Already imported")).toHaveText("0")
-  await expect(summaryValue(page, "left out")).toHaveText("29")
-  await expect(page.getByText("1 dive differs from the D4i")).toBeVisible()
-
-  // The differing dive's detail has the banner, and its form the ✓ and ✕.
-  await page
-    .getByRole("link")
-    .filter({ hasText: `20 Jul ${year}` })
-    .click()
-  await expect(page).toHaveURL(/\/dive\/dive-import-/)
-  await page.getByRole("link", { name: /values? differs? from/ }).click()
-  await expect(
-    page.getByRole("group", { name: "The D4i recorded a different max depth" })
-  ).toBeVisible()
   await page.goBack()
-  await page.goBack()
-  await expect(page).toHaveURL(/\/import\/done$/)
+  await expect(page).toHaveURL(/\/import$/)
+  await expect(sheet).toBeVisible()
+  await expect(outcome(sheet, "dives you logged")).toHaveText(
+    "2 add to dives you logged"
+  )
+  await expect(outcome(sheet, "new dive")).toHaveText("40 new dives")
+  await expect(outcome(sheet, "not imported")).toHaveText("1 not imported")
 
-  // Back from the summary leaves the import, never reaching the review.
+  await sheet.getByRole("button", { name: "Import 42 dives" }).click()
+  await expect(page).toHaveURL(/\/import\/done$/)
+  await expect(outcome(page, "paired with")).toHaveText(
+    "2 paired with your dives"
+  )
+  // The included freedive counts as new.
+  await expect(outcome(page, "added as")).toHaveText("40 added as new dives")
+  await expect(outcome(page, /^\d+ left out$/)).toHaveText("29 left out")
+  await expect(outcome(page, "kept your figures")).toContainText(
+    "1 kept your figures"
+  )
+  await expect(outcome(page, "already imported")).toHaveCount(0)
+
+  // Back from Done leaves the import, never reaching the review.
   await page.goBack()
   await expect(page).toHaveURL(/\/$/)
   // WebKit is still loading the Log behind the URL change.
@@ -185,25 +192,25 @@ test("imports an export against hand-logged dives, end to end @writes", async ({
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Import" })
     .click()
-  await expect(page.getByText("Last import")).toBeVisible()
-  // The included freedive counts as new; nothing was already imported.
-  await expect(page.getByText("2 paired", { exact: true })).toBeVisible()
-  await expect(page.getByText("40 new", { exact: true })).toBeVisible()
-  await expect(page.getByText("29 left out", { exact: true })).toBeVisible()
-  await expect(page.getByText(/already imported$/)).toHaveCount(0)
+  await expect(
+    page.getByText(/^Last import .* · 2 paired · 40 new$/)
+  ).toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({
     name: "d4i.uddf",
     mimeType: "application/octet-stream",
     buffer: Buffer.from(moved(years)),
   })
-  await expect(page).toHaveURL(/\/import\/review$/)
-  await expect(
-    page.locator("div", { hasText: /^Already imported/ }).last()
-  ).toContainText("71")
-  await expect(footer).toHaveText("1 paired · 0 new")
+  await expect(sheet).toBeVisible()
+  await expect(outcome(sheet, "already imported")).toHaveText(
+    "71 already imported"
+  )
+  await expect(outcome(sheet, "dive you logged")).toHaveText(
+    "1 adds to a dive you logged"
+  )
+  await expect(outcome(sheet, "new dive")).toHaveCount(0)
 })
 
-test("takes the values the review switched on from the computer @writes", async ({
+test("takes the figures the review chose from the computer, dive by dive @writes", async ({
   page,
   restore,
 }, testInfo) => {
@@ -237,32 +244,37 @@ test("takes the values the review switched on from the computer @writes", async 
     mimeType: "application/octet-stream",
     buffer: Buffer.from(moved(years)),
   })
-  await expect(page).toHaveURL(/\/import\/review$/)
-  const paired = page.getByRole("link", { name: /^Paired/ })
-  await expect(paired).toContainText("2 differ from the D4i")
+  const sheet = page.getByRole("dialog", { name: /dives ready$/ })
+  await expect(sheet.getByText("2 dives differ from the D4i")).toBeVisible()
 
-  // Max depth taken from the computer on both; the duration stays.
-  await paired.click()
-  await expect(page.getByText("Use your D4i’s values")).toBeVisible()
-  const depthSwitch = page.getByLabel("Max depth")
-  await expect(page.locator("label", { hasText: "Max depth" })).toContainText(
-    "2 dives"
-  )
-  await expect(page.locator("label", { hasText: "Duration" })).toContainText(
-    "1 dive"
-  )
-  await depthSwitch.check()
+  // Max depth from the computer on both dives; the first dive's alone
+  // then put back, so only the second takes it. The duration stays.
+  await sheet.getByText("Choose each").click()
+  await expect(page).toHaveURL(/\/import\/review\/figures$/)
+  const depthCard = page.getByRole("region", { name: "Max depth" })
+  await expect(depthCard).toContainText("2 dives")
+  await depthCard.getByRole("button", { name: "D4i", exact: true }).click()
+  await depthCard.getByRole("button", { name: "Each dive" }).click()
+  await depthCard.getByRole("button", { name: "Yours, 33.6 m" }).click()
+  await expect(depthCard).toContainText("1 of 2 from the D4i")
   await page.goBack()
-  await expect(page).toHaveURL(/\/import\/review$/)
-  await expect(paired).toContainText("1 differs from the D4i")
+  await expect(page).toHaveURL(/\/import$/)
+  // Neither side lit, the sheet says how the figures split.
+  await expect(sheet.getByText(/^1 of \d+ figures from the D4i$/)).toBeVisible()
 
-  await page.getByRole("button", { name: /^Import \d+ dives$/ }).click()
+  await sheet.getByRole("button", { name: /^Import \d+ dives$/ }).click()
   await expect(page).toHaveURL(/\/import\/done$/)
-  await expect(page.getByText("1 dive differs from the D4i")).toBeVisible()
+  await expect(outcome(page, "kept your figures")).toContainText(
+    "2 kept your figures"
+  )
+  // The second dive's depth, taken from the D4i.
+  await expect(outcome(page, "took the D4i’s figures")).toContainText(
+    "1 took the D4i’s figures"
+  )
   const log = await getLog(page.request)
   const dive = (n: number) =>
     log.dives.find((found) => found.id === `dive-adopt-${year}-${n}`)!
-  expect(dive(1).maxDepth).toBeLessThan(33)
+  expect(dive(1).maxDepth).toBe(33.6)
   expect(dive(2).maxDepth).toBeLessThan(17)
   expect(dive(2).duration).toBe(3360)
 })
@@ -270,7 +282,7 @@ test("takes the values the review switched on from the computer @writes", async 
 test.describe("at desktop width", () => {
   test.use({ viewport: { width: 1024, height: 768 } })
 
-  test("reviews in a breadcrumbed column and discards from a dialog @writes", async ({
+  test("reviews in a dialog, a breadcrumbed list behind it, and discards from its menu @writes", async ({
     page,
     restore,
   }, testInfo) => {
@@ -278,31 +290,28 @@ test.describe("at desktop width", () => {
     const years = 100 + testInfo.retry + 3 * testInfo.repeatEachIndex
     restore((request) => undo(request, fileYears(years)))
     await page.goto("/import")
-    // The new preview's waiting card never flashes before the review opens.
-    await page.evaluate(() => {
-      new MutationObserver(() => {
-        if (document.body.textContent?.includes("Import waiting for review"))
-          document.body.dataset.flashed = ""
-      }).observe(document.body, { childList: true, subtree: true })
-    })
     await page.locator('input[type="file"]').setInputFiles({
       name: "d4i.uddf",
       mimeType: "application/octet-stream",
       buffer: Buffer.from(moved(years)),
     })
-    await expect(page).toHaveURL(/\/import\/review$/)
-    await expect(page.locator("body")).not.toHaveAttribute("data-flashed")
-    const crumbs = page.getByRole("navigation", { name: "breadcrumb" })
-    await expect(crumbs).toContainText("Review")
+    const sheet = page.getByRole("dialog", { name: /dives ready$/ })
+    await expect(sheet).toBeVisible()
 
-    // Hovering a new dive darkens its whole row, the check column too.
+    await sheet.getByText("See every dive").click()
+    const crumbs = page.getByRole("navigation", { name: "breadcrumb" })
+    await expect(crumbs).toContainText("Every dive")
+    // Hovering a dive darkens its row.
     const link = page.locator('a[href*="/import/review/computer/"]').first()
     await link.hover()
     await expect(link).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
-    const check = page.getByRole("checkbox", { name: /^Add the D4i dive/ })
-    expect((await link.boundingBox())!.x).toBe(
-      (await check.first().boundingBox())!.x
-    )
+    // A dive's page has Done in its bar, with no bar at the foot.
+    await link.click()
+    await expect(crumbs).toContainText("D4i dive")
+    const done = page.getByRole("button", { name: "Done" })
+    await expect(done).toHaveCount(1)
+    await done.click()
+    await expect(crumbs).toContainText("Every dive")
 
     // The clock sheet is a dialog with the day as a Select.
     // Text buttons show the hand with a mouse, as links do.
@@ -314,12 +323,15 @@ test.describe("at desktop width", () => {
     await expect(clock.getByRole("combobox", { name: /^Day/ })).toBeVisible()
     await clock.getByRole("button", { name: "Done" }).click()
 
-    await page.getByRole("button", { name: "Discard" }).click()
+    await page.goBack()
+    await expect(sheet).toBeVisible()
+    await sheet.getByRole("button", { name: "More" }).click()
+    await page.getByRole("button", { name: "Discard import" }).click()
     const confirm = page.getByRole("alertdialog", {
       name: "Discard this import?",
     })
     await confirm.getByRole("button", { name: "Discard import" }).click()
-    await expect(page).toHaveURL(/\/import$/)
-    await expect(page.getByText("Import waiting for review")).toHaveCount(0)
+    await expect(sheet).toHaveCount(0)
+    await expect(page.getByText(/dives ready$/)).toHaveCount(0)
   })
 })

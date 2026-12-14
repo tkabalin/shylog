@@ -13,7 +13,7 @@ import {
 import type { Dive } from "@/data/db"
 import { computerName } from "@/dive/form/values"
 
-import { keyFields, type CompareKey } from "./compare"
+import { adoptFor, differing, type Figures } from "./figures"
 
 // The review of a preview (ImportReviewHifi): the choices the diver makes
 // on the phone, sent with apply, over what the server proposed.
@@ -157,28 +157,6 @@ export function choose(
   return next
 }
 
-// Pairs a hand-logged dive from its own pairing screen, or with null
-// leaves it unpaired, its computer dive added as new or left out.
-export function chooseFor(
-  preview: ImportPreview,
-  overrides: Overrides,
-  diveId: DiveId,
-  ref: string | null
-): Overrides {
-  if (ref)
-    return choose(preview, overrides, ref, { kind: "pair", diveId }, false)
-  const all = entries(preview)
-  return {
-    ...overrides,
-    ...Object.fromEntries(
-      partsOf(preview, overrides, diveId).map((part) => [
-        part,
-        unpairedChoice(all.get(part)!),
-      ])
-    ),
-  }
-}
-
 // The computer dives a hand-logged dive is paired with now, more than one
 // for a dive the watch split, earliest first.
 export function partsOf(
@@ -193,6 +171,18 @@ export function partsOf(
     .sort((a, b) =>
       all.get(a)!.dive.startTime.localeCompare(all.get(b)!.dive.startTime)
     )
+}
+
+// Each paired hand dive's computer dives, as one key per dive, to tell
+// when a dive's pairing changed.
+export function pairedParts(preview: ImportPreview, overrides: Overrides) {
+  const parts = new Map<string, string[]>()
+  for (const [ref, choice] of choicesOf(preview, overrides))
+    if (choice.kind === "pair")
+      parts.set(choice.diveId, [...(parts.get(choice.diveId) ?? []), ref])
+  return new Map(
+    [...parts].map(([diveId, refs]) => [diveId, refs.sort().join()])
+  )
 }
 
 // The hand-logged dives the preview read on the export's days (paired or
@@ -301,19 +291,28 @@ export function review(
   return result
 }
 
-// `POST /api/import/:id/apply`'s body for the review as it stands.
+// `POST /api/import/:id/apply`'s body for the review as it stands. The
+// figures to take go dive by dive, where each differs on the phone's copy
+// of the log; a dive changed since is refused and asked about again.
 export function applyRequest(
   preview: ImportPreview,
   overrides: Overrides,
-  adopt: readonly CompareKey[] = []
+  figures?: Figures,
+  hands?: ReadonlyMap<string, Dive>
 ): ImportApplyRequest {
   const request: ImportApplyRequest = {
     revision: preview.revision,
     pairs: [],
     add: [],
     include: [],
-    adopt: adopt.flatMap((key) => keyFields[key]),
-    adoptFor: {},
+    adopt: [],
+    adoptFor:
+      figures && hands
+        ? adoptFor(
+            differing(review(preview, overrides, hands).paired, hands),
+            figures
+          )
+        : {},
   }
   const all = entries(preview)
   for (const [ref, choice] of choicesOf(preview, overrides)) {
@@ -325,15 +324,78 @@ export function applyRequest(
   return request
 }
 
+// Check first's Same dive? questions: a hand-logged dive nothing paired
+// with, and the closest new computer dive on its day, each dive in one
+// question at most, closest first. Taken from the proposal, not the
+// choices, so answering one never moves it.
+export interface SameDive {
+  diveId: DiveId
+  ref: string
+  gap: number
+}
+
+export function sameDives(
+  preview: ImportPreview,
+  hands: ReadonlyMap<
+    string,
+    Pick<Dive, "startTime"> & Partial<Pick<Dive, "deletedAt" | "sparkline">>
+  >
+): SameDive[] {
+  const candidates: SameDive[] = []
+  for (const { diveId, day } of preview.unpaired) {
+    const hand = hands.get(diveId)
+    // Deleted, or given a computer dive since, which apply would refuse.
+    if (!hand || hand.deletedAt || hand.sparkline) continue
+    for (const dive of preview.newDives)
+      if (dive.day === day)
+        candidates.push({
+          diveId,
+          ref: dive.ref,
+          gap: Math.abs(seconds(dive.startTime) - seconds(hand.startTime)),
+        })
+  }
+  candidates.sort((a, b) => a.gap - b.gap)
+  const asked = new Set<string>()
+  const questions = candidates.filter(({ diveId, ref }) => {
+    if (asked.has(diveId) || asked.has(ref)) return false
+    asked.add(diveId)
+    asked.add(ref)
+    return true
+  })
+  return questions.sort((a, b) =>
+    hands.get(b.diveId)!.startTime.localeCompare(hands.get(a.diveId)!.startTime)
+  )
+}
+
+// A question's answer: open until either dive is chosen for by hand.
+export function answerOf(
+  question: SameDive,
+  overrides: Overrides,
+  choices: ReadonlyMap<string, Choice>
+): "open" | "paired" | "apart" | "moot" {
+  const choice = choices.get(question.ref)
+  if (choice?.kind === "pair" && choice.diveId === question.diveId)
+    return "paired"
+  if (question.ref in overrides && choice?.kind === "add") return "apart"
+  // Either dive paired with another one, or the computer dive not imported,
+  // from its page, settles it there.
+  const elsewhere =
+    choice?.kind === "pair" ||
+    choice?.kind === "skip" ||
+    [...choices.values()].some(
+      (other) => other.kind === "pair" && other.diveId === question.diveId
+    )
+  return elsewhere ? "moot" : "open"
+}
+
 // Why a pairing made by hand may be wrong: dives on different days, or
 // two that fail Subsurface's same-dive test once the clock is shifted.
 export function pairWarning(
   entry: Entry,
   hand: Pick<Dive, "startTime" | "duration" | "maxDepth" | "averageDepth">
 ) {
-  const kept = "Your values are kept either way."
   if (hand.startTime.slice(0, 10) !== entry.dive.day)
-    return `These are on different days. ${kept}`
+    return "These are on different days."
   const { startTime, duration, maxDepth, averageDepth } = entry.dive
   if (
     likelySame(
@@ -349,8 +411,8 @@ export function pairWarning(
     return null
   const gap = Math.abs(seconds(startTime) - seconds(hand.startTime))
   return gap >= 60 * 60
-    ? `These start ${gapText(gap)} apart and look like different dives. ${kept}`
-    : `These look like different dives. ${kept}`
+    ? `These start ${gapText(gap)} apart and look like different dives.`
+    : "These look like different dives."
 }
 
 // "your D4i", "your Zoop Novo", or "your dive computer" when the export
