@@ -73,7 +73,12 @@ startPress()
 // A deploy replaces every file, so a page left open across one asks for
 // chunks that are gone: load the new page, at most every 10 s, so a chunk
 // that's really missing can't reload it forever.
+// A visitor's own reload cancels chunks still loading, which looks the same
+// as a deploy; reloading again then interrupts theirs.
+let leaving = false
+window.addEventListener("beforeunload", () => (leaving = true))
 window.addEventListener("vite:preloadError", (event) => {
+  if (leaving) return
   try {
     if (Date.now() - Number(sessionStorage.getItem("reloaded")) < 10_000) return
     sessionStorage.setItem("reloaded", String(Date.now()))
