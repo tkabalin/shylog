@@ -30,7 +30,7 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
     "dexie": "^4.4.6",
-    "hono": "^4.13.17",
+    "hono": "^4.13.26",
     "maplibre-gl": "^6.18.0",
     "markdown-to-jsx": "^9.10.6",
     "modern-screenshot": "^4.7.0",
